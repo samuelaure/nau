@@ -68,7 +68,7 @@ export function ActionRow({
   onOpenInBlockEditor: () => void
   /** Calendar icon — "move to" a period/project. Disabled placeholder until nau#149's hierarchical navigator lands (this is Actions' own copy of the same gap ActionsSection.tsx's MoveTo already flags). */
   onMoveTo?: () => void
-  /** Person icon — "assign to". No backend concept exists for this yet (confirmed: no assignee/assignedTo anywhere in @nau/actions or elsewhere) — always a disabled placeholder today. */
+  /** Person icon — "assign to". No backend concept exists for this yet (confirmed: no assignee/assignedTo anywhere in @nau/actions or elsewhere) — always a disabled placeholder today. See nau#158. */
   onAssign?: () => void
   level?: number
 }) {
@@ -272,7 +272,7 @@ export function ActionRow({
             onAssign?.()
           }}
           disabled
-          title="Asignar a… — próximamente (naŭ no tiene asignación multi-usuario todavía)"
+          title="Asignar a… — próximamente (naŭ no tiene asignación multi-usuario todavía, nau#158)"
           className="cursor-not-allowed rounded p-1 text-gray-300 opacity-40 dark:text-gray-600"
         >
           <User className="h-4 w-4" />
