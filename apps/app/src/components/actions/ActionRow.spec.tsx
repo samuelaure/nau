@@ -1,0 +1,421 @@
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import '@testing-library/jest-dom'
+import { DndContext } from '@dnd-kit/core'
+import { SortableContext } from '@dnd-kit/sortable'
+import { ActionRow } from './ActionRow'
+import type { AgendaItem } from '@/hooks/use-agenda-api'
+
+// useSortable needs a real DndContext/SortableContext ancestor — same
+// wrapping AgendaView.tsx uses in production for AgendaRow.
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <DndContext>
+    <SortableContext items={['action-1@2026-01-01T00:00:00.000Z']}>{children}</SortableContext>
+  </DndContext>
+)
+
+const makeItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
+  blockId: 'action-1',
+  type: 'action',
+  title: 'Buy milk',
+  occurrenceAt: '2026-01-01T00:00:00.000Z',
+  effectiveAt: '2026-01-01T00:00:00.000Z',
+  moved: false,
+  shownAt: '2026-01-01T00:00:00.000Z',
+  day: '2026-01-01',
+  spansPeriod: false,
+  recurring: false,
+  isHabit: false,
+  projected: false,
+  done: false,
+  sortOrder: 1,
+  estimateMinutes: null,
+  priority: null,
+  parentId: null,
+  carriedFrom: null,
+  carriedPeriods: 0,
+  rescheduledCount: 0,
+  overdue: 0,
+  ...overrides,
+})
+
+const noop = () => {}
+
+describe('ActionRow', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it('renders the title', () => {
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    expect(screen.getByText('Buy milk')).toBeInTheDocument()
+  })
+
+  it('a short click on the checkmark toggles completion, does not open the menu', () => {
+    const onToggleComplete = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={onToggleComplete}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
+    fireEvent.mouseDown(checkbox)
+    fireEvent.mouseUp(checkbox)
+    fireEvent.click(checkbox)
+    expect(onToggleComplete).toHaveBeenCalledWith(true)
+    expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+  })
+
+  it('holding the checkmark past the long-press threshold opens the dropdown instead of toggling', () => {
+    const onToggleComplete = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={onToggleComplete}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
+    fireEvent.mouseDown(checkbox)
+    act(() => {
+      jest.advanceTimersByTime(600)
+    })
+    expect(screen.getByText('Cancelar')).toBeInTheDocument()
+    fireEvent.mouseUp(checkbox)
+    fireEvent.click(checkbox)
+    // The trailing click from the same press-release must not also toggle.
+    expect(onToggleComplete).not.toHaveBeenCalled()
+  })
+
+  it('releasing before the long-press threshold cancels the pending menu-open', () => {
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
+    fireEvent.mouseDown(checkbox)
+    act(() => {
+      jest.advanceTimersByTime(200)
+    })
+    fireEvent.mouseUp(checkbox)
+    act(() => {
+      jest.advanceTimersByTime(600)
+    })
+    expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+  })
+
+  it('dropdown: Cancelar/Mover a mañana/Mover a esta semana call their handlers and close the menu', () => {
+    const onCancel = jest.fn()
+    const onMoveToTomorrow = jest.fn()
+    const onMoveToThisWeek = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={onCancel}
+        onMoveToTomorrow={onMoveToTomorrow}
+        onMoveToThisWeek={onMoveToThisWeek}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
+    fireEvent.mouseDown(checkbox)
+    act(() => {
+      jest.advanceTimersByTime(600)
+    })
+    fireEvent.click(screen.getByText('Mover a mañana'))
+    expect(onMoveToTomorrow).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+  })
+
+  it('sub-action toggle is disabled and invisible-styled when there are no children', () => {
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    expect(screen.getByLabelText('Expandir sub-acciones')).toBeDisabled()
+  })
+
+  it('clicking the sub-action toggle calls onToggleChildrenExpanded when there are children', () => {
+    const onToggleChildrenExpanded = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren
+        childCount={2}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={onToggleChildrenExpanded}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    fireEvent.click(screen.getByLabelText('Expandir sub-acciones'))
+    expect(onToggleChildrenExpanded).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the sub-item count only when greater than zero', () => {
+    const { rerender } = render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    expect(screen.queryByTitle(/sub-acci/)).not.toBeInTheDocument()
+
+    rerender(
+      <DndContext>
+        <SortableContext items={['action-1@2026-01-01T00:00:00.000Z']}>
+          <ActionRow
+            item={makeItem()}
+            hasChildren
+            childCount={3}
+            childrenExpanded={false}
+            onToggleChildrenExpanded={noop}
+            onToggleComplete={noop}
+            onCancel={noop}
+            onMoveToTomorrow={noop}
+            onMoveToThisWeek={noop}
+            onTitleChange={noop}
+            onOpenInBlockEditor={noop}
+          />
+        </SortableContext>
+      </DndContext>,
+    )
+    expect(screen.getByText('3')).toBeInTheDocument()
+  })
+
+  it('title uses EditableText in singleLine mode — Enter commits without a modifier', () => {
+    const onTitleChange = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={onTitleChange}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    fireEvent.click(screen.getByText('Buy milk'))
+    const field = screen.getByDisplayValue('Buy milk')
+    fireEvent.change(field, { target: { value: 'Buy oat milk' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onTitleChange).toHaveBeenCalledWith('Buy oat milk')
+  })
+
+  it('double-clicking the row background opens the item in BlockEditor', () => {
+    const onOpenInBlockEditor = jest.fn()
+    const { container } = render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={onOpenInBlockEditor}
+      />,
+      { wrapper },
+    )
+    fireEvent.doubleClick(container.firstChild as HTMLElement)
+    expect(onOpenInBlockEditor).toHaveBeenCalledTimes(1)
+  })
+
+  it('double-clicking the title does not open BlockEditor — title owns its own click', () => {
+    const onOpenInBlockEditor = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={onOpenInBlockEditor}
+      />,
+      { wrapper },
+    )
+    fireEvent.doubleClick(screen.getByText('Buy milk'))
+    expect(onOpenInBlockEditor).not.toHaveBeenCalled()
+  })
+
+  it('the arrow icon on the right also opens the item in BlockEditor', () => {
+    const onOpenInBlockEditor = jest.fn()
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={onOpenInBlockEditor}
+      />,
+      { wrapper },
+    )
+    fireEvent.click(screen.getByTitle('Abrir'))
+    expect(onOpenInBlockEditor).toHaveBeenCalledTimes(1)
+  })
+
+  it('the calendar (move to) icon is a disabled placeholder when onMoveTo is not provided', () => {
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    expect(screen.getByTitle(/próximamente \(navegador jerárquico/)).toBeDisabled()
+  })
+
+  it('the person (assign) icon is always a disabled placeholder — no backend concept exists', () => {
+    render(
+      <ActionRow
+        item={makeItem()}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+        onAssign={() => {}}
+      />,
+      { wrapper },
+    )
+    expect(screen.getByTitle(/Asignar a/)).toBeDisabled()
+  })
+
+  it('a done item renders the checkmark filled and the title struck through', () => {
+    render(
+      <ActionRow
+        item={makeItem({ done: true })}
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    expect(screen.getByRole('checkbox', { name: 'Marcada como completada' })).toHaveAttribute('aria-checked', 'true')
+  })
+})

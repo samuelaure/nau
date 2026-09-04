@@ -11,6 +11,7 @@ import { useTrayContents, ROOT_TRAY_ID } from '@/gtd/use-gtd'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
+import { ActionsListView } from '@/components/actions/ActionsListView'
 import { ContentTopBar, type ContentTabDef } from '@/core/shell/content-topbar'
 import { Breadcrumb } from '@/core/shell/breadcrumb'
 // TEMPORARY — the chatarrería (see content-topbar.tsx). Two parallel
@@ -226,11 +227,15 @@ export default function HomePage() {
           <div className="mx-auto max-w-6xl">
             <HomeCapture />
           </div>
+        ) : activeTab === 'acciones' ? (
+          // ActionRow/ActionsListView, built 2026-09-04 per the layout spec
+          // in tmp/flows/IMPLEMENTATION-PLAN.md §4. Does not touch Dashboard/
+          // ActionsSection/EditableItem (still serving the quarantined
+          // "ActionsSection" tab above, until nau#146 consolidates them).
+          <ActionsListView date={new Date()} />
         ) : activeTab !== 'bandeja' ? (
-          // Overview/Acciones/Journal/References/Ideas are intentionally
-          // empty for now — only Bandeja (the GTD General tray,
-          // Keep-equivalent) is being built in this pass.
-          // JournalView/SearchView/ProjectsView still exist, just not
+          // Overview/Journal/References/Ideas are intentionally empty for
+          // now. JournalView/SearchView/ProjectsView still exist, just not
           // mounted onto any tab yet.
           <div className="mx-auto max-w-6xl py-16 text-center text-sm text-gray-400 dark:text-gray-500">
             Próximamente.
