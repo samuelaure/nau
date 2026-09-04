@@ -9,7 +9,16 @@ describe('ActionItemSchema', () => {
       priority: null,
       deadline: null,
       estimateMinutes: null,
+      isFixed: false,
     });
+  });
+
+  // nau#139 — the type-less replacement for what used to be a distinct
+  // `appointment` Block.type. Every other item defaults to false; only an
+  // explicit appointment carries it.
+  it('accepts isFixed for the appointment-shaped case', () => {
+    const parsed = ActionItemSchema.parse({ text: 'Reunión con Roberto', isFixed: true });
+    expect(parsed.isFixed).toBe(true);
   });
 
   it('accepts the full shape the triage produces today', () => {

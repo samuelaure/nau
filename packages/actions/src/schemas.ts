@@ -35,6 +35,21 @@ export const ActionItemSchema = z
     /** ISO instant. A soft deadline the person named, distinct from `Planning` — see the note below. */
     deadline: z.string().nullable().default(null),
     estimateMinutes: z.number().nullable().default(null),
+    /**
+     * Marks an item that only exists *at* its planned moment — what used to
+     * be modeled as a distinct `appointment` block type (nau#139). An
+     * appointment is not structurally different from any other action; it
+     * is an `actions.item` whose plan happens to be exact and non-negotiable
+     * — it cannot be rescheduled by carry-over the way an overdue action
+     * is, and if missed it is simply missed, not deferred.
+     *
+     * Data-only for now: the mechanics this implies (a real time-of-day
+     * interval in `Planning` rather than day-scale collapsing to midnight–
+     * midnight, and exclusion from `agenda.service.ts`'s carry-over) are
+     * real work still open, tracked in nau#139 rather than assumed by this
+     * field's mere presence.
+     */
+    isFixed: z.boolean().default(false),
   })
   .passthrough();
 
