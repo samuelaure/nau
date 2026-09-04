@@ -55,11 +55,49 @@ describe('EditableText', () => {
     expect(onSave).toHaveBeenCalledWith('hello world')
   })
 
+  it('does not adopt an external value change while actively editing — would delete what is being typed', () => {
+    const onSave = jest.fn()
+    const { rerender } = render(<EditableText value="hello" onSave={onSave} />)
+    fireEvent.click(screen.getByText('hello'))
+    fireEvent.change(screen.getByDisplayValue('hello'), { target: { value: 'still typing' } })
+    // Another device/regenerated summary changes the underlying value
+    // mid-edit.
+    rerender(<EditableText value="changed elsewhere" onSave={onSave} />)
+    expect(screen.getByDisplayValue('still typing')).toBeInTheDocument()
+  })
+
+  it('does adopt an external value change once editing ends', () => {
+    const onSave = jest.fn()
+    const { rerender } = render(<EditableText value="hello" onSave={onSave} />)
+    rerender(<EditableText value="changed elsewhere" onSave={onSave} />)
+    expect(screen.getByText('changed elsewhere')).toBeInTheDocument()
+  })
+
+  it('does not flash the old value after committing — shows the just-saved text immediately, before onSave resolves', () => {
+    // Reproduces the bug reported after ActionRow shipped: committing left
+    // edit mode and, for an instant, displayed `value` (the stale prop,
+    // not yet updated by the async mutation this component doesn't own)
+    // instead of the text just typed.
+    const onSave = jest.fn()
+    render(<EditableText value="hello" onSave={onSave} />)
+    fireEvent.click(screen.getByText('hello'))
+    const field = screen.getByDisplayValue('hello')
+    fireEvent.change(field, { target: { value: 'hello world' } })
+    fireEvent.blur(field)
+    // The caller's mutation hasn't resolved and `value` prop is still
+    // "hello" here — display must already read "hello world", not "hello".
+    expect(screen.getByText('hello world')).toBeInTheDocument()
+    expect(screen.queryByText('hello', { exact: true })).not.toBeInTheDocument()
+  })
+
   describe('singleLine (Actions\' title use case)', () => {
-    it('renders an input, not a textarea, in edit mode', () => {
+    // Reproduces the bug reported after ActionRow shipped: an <input>
+    // can't wrap text the way the display div does, so switching to it on
+    // edit changed the block's height and hid overflow text.
+    it('still renders a textarea, not an input, in edit mode — an input cannot wrap the way the display state does', () => {
       render(<EditableText value="Buy milk" onSave={jest.fn()} singleLine />)
       fireEvent.click(screen.getByText('Buy milk'))
-      expect(screen.getByDisplayValue('Buy milk').tagName).toBe('INPUT')
+      expect(screen.getByDisplayValue('Buy milk').tagName).toBe('TEXTAREA')
     })
 
     it('plain Enter commits — no modifier needed, unlike multi-line', () => {
