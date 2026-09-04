@@ -17,8 +17,17 @@ import {
 import { WorkspaceTimeService } from '../time/workspace-time.service';
 import { OccurrencesService, type OccurrenceRef } from '../time/occurrences.service';
 
-/** Block types that belong on an agenda. */
-const AGENDA_TYPES = ['actions.item', 'action', 'habit', 'appointment'];
+/**
+ * Block types that belong on an agenda.
+ *
+ * `appointment` used to be a fourth type here, alongside the legacy
+ * `action`/`habit` — nau#139 retired it: an appointment isn't structurally
+ * different from any other `actions.item`, just one with `properties.isFixed:
+ * true` (packages/actions/src/schemas.ts). The one row that ever carried
+ * `type: 'appointment'` (in both local dev and production) was migrated
+ * before this line changed — confirmed via direct query, not assumed.
+ */
+const AGENDA_TYPES = ['actions.item', 'action', 'habit'];
 
 export interface AgendaItem {
   blockId: string;
