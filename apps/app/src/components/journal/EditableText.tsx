@@ -10,6 +10,12 @@ import { cn } from '@9nau/ui/lib/utils'
  * Nothing is written when the text comes back unchanged, so opening an entry to
  * read it never marks it as edited — which matters, because an edit flag changes
  * which version of the entry the summaries read.
+ *
+ * `singleLine` (used by Actions' `ActionRow` — a title, never prose) renders
+ * an `<input>` instead of a `<textarea>` and saves on a plain Enter — no
+ * modifier needed, since a one-line title has no reason to want a literal
+ * newline the way journal prose does. All other behavior (blur commits,
+ * Escape cancels, unchanged text writes nothing) is identical either way.
  */
 export function EditableText({
   value,
@@ -18,6 +24,7 @@ export function EditableText({
   className,
   rows = 3,
   label,
+  singleLine = false,
 }: {
   value: string
   onSave: (next: string) => void
@@ -25,10 +32,12 @@ export function EditableText({
   className?: string
   rows?: number
   label?: string
+  singleLine?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   // The value can change underneath while not editing — another device, a
   // regenerated summary. Adopting it mid-edit would delete what is being typed.
@@ -37,13 +46,16 @@ export function EditableText({
   }, [value, editing])
 
   useEffect(() => {
-    if (!editing || !ref.current) return
-    const el = ref.current
+    if (!editing) return
+    const el = singleLine ? inputRef.current : ref.current
+    if (!el) return
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
-  }, [editing])
+    if (!singleLine) {
+      el.style.height = 'auto'
+      el.style.height = `${el.scrollHeight}px`
+    }
+  }, [editing, singleLine])
 
   const commit = () => {
     setEditing(false)
@@ -71,6 +83,36 @@ export function EditableText({
       >
         {value || placeholder}
       </div>
+    )
+  }
+
+  if (singleLine) {
+    return (
+      <input
+        ref={inputRef}
+        type="text"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            cancel()
+          }
+          // Plain Enter commits — a title has no reason to want a literal
+          // newline the way journal prose does (which needs the Ctrl/Cmd
+          // modifier below so Enter alone can still type one).
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+          }
+        }}
+        className={cn(
+          'w-full rounded-md border border-emerald-300 bg-white px-2 py-1 outline-none',
+          'focus:border-emerald-500 dark:border-emerald-700 dark:bg-gray-900',
+          className,
+        )}
+      />
     )
   }
 
