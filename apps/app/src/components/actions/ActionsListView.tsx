@@ -11,7 +11,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { Plus } from 'lucide-react'
+import { Plus, GripVertical, ChevronRight } from 'lucide-react'
 import {
   useAgenda,
   useSetCompletion,
@@ -100,6 +100,49 @@ export function ActionsListView({ date }: { date: Date }) {
     const from = ids.indexOf(String(active.id))
     const to = ids.indexOf(String(over.id))
     if (from < 0 || to < 0) return
+
+    // Dropping "on" the middle third of a row nests the dragged item under
+    // it, instead of reordering past it — same 25/75% band Dashboard.tsx's
+    // old HTML5 drop handler used (position: 'above'/'below'/'on'), applied
+    // to @dnd-kit's own rects instead of native drag events. `over.rect` is
+    // the target's own box; `active.rect.current.translated` is where the
+    // dragged element actually ended up, which is what the cursor's own
+    // position determined.
+    const draggedRect = active.rect.current.translated
+    const isOnTarget = (() => {
+      if (!draggedRect) return false
+      const draggedCenter = draggedRect.top + draggedRect.height / 2
+      const band = over.rect.height * 0.25
+      return draggedCenter > over.rect.top + band && draggedCenter < over.rect.top + over.rect.height - band
+    })()
+
+    if (isOnTarget) {
+      const targetBlockId = order[to].blockId
+      const draggedBlockId = order[from].blockId
+      // Dropping an item onto itself, or onto its own current parent
+      // (already nested exactly there), is a no-op — not an error, just
+      // nothing to do.
+      if (targetBlockId === draggedBlockId || order[from].parentId === targetBlockId) return
+      updateActionItem.mutate(
+        { id: draggedBlockId, body: { parentId: targetBlockId } },
+        {
+          onError: () =>
+            notify({
+              tone: 'error',
+              message: 'No se pudo convertir en sub-acción.',
+              action: {
+                label: 'Reintentar',
+                onClick: () => updateActionItem.mutate({ id: draggedBlockId, body: { parentId: targetBlockId } }),
+              },
+            }),
+        },
+      )
+      // Expand the new parent so the just-nested item is visible immediately
+      // — nesting something and hiding it in the same gesture would read as
+      // the drop having failed.
+      setExpandedIds((prev) => new Set(prev).add(targetBlockId))
+      return
+    }
 
     const previousOrder = order
     const next = arrayMove(order, from, to)
@@ -250,12 +293,20 @@ export function ActionsListView({ date }: { date: Date }) {
         </SortableContext>
       </DndContext>
 
+      {/* Mirrors ActionRow's own left cluster widths (drag handle, sub-
+          action toggle, checkmark — invisible placeholders here, not
+          rendered controls) so "+ Add action"'s text lands at the exact
+          same x-position as every row's own title, rather than flush
+          against the container's edge. Same gap-2/px-2/py-1.5 as
+          ActionRow's root, for the same reason. */}
       <button
         onClick={() => void handleAddAction()}
         className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:hover:bg-gray-800/60 dark:hover:text-gray-300"
       >
-        <Plus className="h-4 w-4" />
-        + Add action
+        <GripVertical className="h-4 w-4 invisible" />
+        <ChevronRight className="h-3.5 w-3.5 invisible" />
+        <Plus className="h-4 w-4 shrink-0" />
+        Add action
       </button>
 
       {openBlock && (

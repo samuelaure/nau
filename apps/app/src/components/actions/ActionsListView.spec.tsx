@@ -26,6 +26,25 @@ jest.mock('@/components/editor/BlockEditor', () => ({
   ),
 }))
 
+// @dnd-kit's DndContext interprets real pointer gestures internally — there
+// is no first-party test utility for driving it, and simulating raw mouse
+// events well enough for its own sensors to fire a drag is brittle and
+// tests dnd-kit's own mechanics, not this component's. Capturing the real
+// onDragEnd it's given and invoking it directly with a hand-built event
+// tests exactly the logic this file owns (the above/below/on-target
+// decision, and what each does) without depending on dnd-kit's internals.
+let capturedOnDragEnd: ((event: any) => void) | null = null
+jest.mock('@dnd-kit/core', () => {
+  const actual = jest.requireActual('@dnd-kit/core')
+  return {
+    ...actual,
+    DndContext: ({ children, onDragEnd }: any) => {
+      capturedOnDragEnd = onDragEnd
+      return children
+    },
+  }
+})
+
 const useAgendaMock = useAgenda as jest.Mock
 const useSetCompletionMock = useSetCompletion as jest.Mock
 const useReorderAgendaMock = useReorderAgenda as jest.Mock
@@ -229,11 +248,19 @@ describe('ActionsListView', () => {
     jest.useRealTimers()
   })
 
-  it('"+ Add action" creates an item and plans it for the viewed day', async () => {
+  it('"Add action" creates an item and plans it for the viewed day', async () => {
     render(<ActionsListView date={new Date('2026-01-01')} />)
-    fireEvent.click(screen.getByText('+ Add action'))
+    fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
     expect(createActionItemMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ text: '', workspaceId: 'ws-1' }))
+  })
+
+  // The row used to show a literal "+" character next to the Plus icon —
+  // a doubled plus sign. The icon alone carries that meaning.
+  it('does not render a literal "+" character next to the Plus icon', () => {
+    render(<ActionsListView date={new Date('2026-01-01')} />)
+    expect(screen.queryByText('+ Add action')).not.toBeInTheDocument()
+    expect(screen.getByText('Add action')).toBeInTheDocument()
   })
 
   it('opens BlockEditor with the real block data on the arrow/open action, not empty properties', () => {
@@ -275,5 +302,122 @@ describe('ActionsListView', () => {
 
     fireEvent.click(screen.getByLabelText('Expandir sub-acciones'))
     expect(screen.getByText('Sub-task')).toBeInTheDocument()
+  })
+
+  describe('drag-into-nest (dropping on the middle band of a row)', () => {
+    // Rows are 40px tall at y=0 and y=40 respectively — the "on" band is
+    // the middle 50% of the target's own rect, per the 25/75% split
+    // Dashboard.tsx's old handler used for the same above/below/on
+    // distinction.
+    const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40 })
+
+    const dragEndEvent = (activeId: string, overId: string, draggedTop: number) => ({
+      active: {
+        id: activeId,
+        rect: { current: { translated: rect(draggedTop) } },
+      },
+      over: { id: overId, rect: rect(40) },
+    })
+
+    beforeEach(() => {
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'action-1', title: 'Buy milk' }),
+          makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+    })
+
+    it('dropping on the middle band of a row nests the dragged item under it, instead of reordering', () => {
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      act(() => {
+        capturedOnDragEnd!(
+          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
+        )
+      })
+      expect(updateActionItemMutate).toHaveBeenCalledWith(
+        { id: 'action-1', body: { parentId: 'action-2' } },
+        expect.anything(),
+      )
+      expect(reorderMutate).not.toHaveBeenCalled()
+    })
+
+    it('dropping near the top edge (above band) reorders instead of nesting', () => {
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      act(() => {
+        capturedOnDragEnd!(
+          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 10),
+        )
+      })
+      expect(reorderMutate).toHaveBeenCalled()
+      expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
+    })
+
+    it('dropping near the bottom edge (below band) reorders instead of nesting', () => {
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      act(() => {
+        capturedOnDragEnd!(
+          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 70),
+        )
+      })
+      expect(reorderMutate).toHaveBeenCalled()
+      expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
+    })
+
+    it('expands the target row so the newly-nested item is visible immediately', () => {
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      act(() => {
+        capturedOnDragEnd!(
+          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
+        )
+      })
+      // Re-render with the server's own resulting parentId, as the real
+      // invalidate+refetch this mutation triggers would produce.
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog' }),
+          makeAgendaItem({ blockId: 'action-1', title: 'Buy milk', parentId: 'action-2' }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      expect(screen.getByText('Buy milk')).toBeInTheDocument()
+    })
+
+    it('notifies with Reintentar when nesting fails', () => {
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      act(() => {
+        capturedOnDragEnd!(
+          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
+        )
+      })
+      const [, callbacks] = updateActionItemMutate.mock.calls[0]
+      callbacks.onError()
+      expect(notifyMock).toHaveBeenCalledWith(
+        expect.objectContaining({ tone: 'error', action: expect.objectContaining({ label: 'Reintentar' }) }),
+      )
+    })
+
+    it('dropping an item onto its own current parent is a no-op', () => {
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog' }),
+          makeAgendaItem({ blockId: 'action-1', title: 'Buy milk', parentId: 'action-2' }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      act(() => {
+        capturedOnDragEnd!(
+          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
+        )
+      })
+      expect(updateActionItemMutate).not.toHaveBeenCalled()
+      expect(reorderMutate).not.toHaveBeenCalled()
+    })
   })
 })
