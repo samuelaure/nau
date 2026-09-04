@@ -75,10 +75,11 @@ export function ActionsListView({ date }: { date: Date }) {
   // the server's own order — same pattern AgendaView.tsx already uses.
   const [order, setOrder] = React.useState<AgendaItem[]>([])
   // useAgenda already scopes to Actions' own block types server-side
-  // (AGENDA_TYPES: 'actions.item'/'action'/'habit'/'appointment' —
-  // apps/api/src/agenda/agenda.service.ts) — no client-side filter needed,
-  // and filtering to the literal string 'action' here would have silently
-  // dropped habits and appointments, which this list should show too.
+  // (AGENDA_TYPES: 'actions.item'/'action'/'habit' —
+  // apps/api/src/agenda/agenda.service.ts; 'appointment' retired per
+  // nau#139, now actions.item with properties.isFixed) — no client-side
+  // filter needed, and filtering to the literal string 'action' here would
+  // have silently dropped habits, which this list should show too.
   React.useEffect(() => setOrder(data?.items ?? []), [data?.items])
 
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(new Set())

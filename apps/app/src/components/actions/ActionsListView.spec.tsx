@@ -123,14 +123,15 @@ describe('ActionsListView', () => {
   })
 
   // useAgenda already scopes to Actions' own AGENDA_TYPES server-side
-  // ('actions.item'/'action'/'habit'/'appointment') — an earlier draft of
-  // this component re-filtered client-side to the literal string 'action',
-  // which silently dropped habits and appointments. Regression guard.
-  it('renders habits and appointments too, not only items typed exactly "action"', () => {
+  // ('actions.item'/'action'/'habit') — an earlier draft of this component
+  // re-filtered client-side to the literal string 'action', which
+  // silently dropped habits (and, before nau#139 retired it, appointments
+  // too — 'appointment' is no longer a real Block.type, just
+  // actions.item's own isFixed flag). Regression guard.
+  it('renders habits and plain actions.item rows too, not only items typed exactly "action"', () => {
     useAgendaMock.mockReturnValue({
       data: makeAgenda([
         makeAgendaItem({ blockId: 'habit-1', type: 'habit', title: 'Meditate', isHabit: true }),
-        makeAgendaItem({ blockId: 'appt-1', type: 'appointment', title: 'Dentist' }),
         makeAgendaItem({ blockId: 'item-1', type: 'actions.item', title: 'File taxes' }),
       ]),
       isLoading: false,
@@ -138,7 +139,6 @@ describe('ActionsListView', () => {
     })
     render(<ActionsListView date={new Date('2026-01-01')} />)
     expect(screen.getByText('Meditate')).toBeInTheDocument()
-    expect(screen.getByText('Dentist')).toBeInTheDocument()
     expect(screen.getByText('File taxes')).toBeInTheDocument()
   })
 
