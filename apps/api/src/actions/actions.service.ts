@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
+import { Injectable, BadRequestException } from '@nestjs/common';
+import { ScopedPrismaService, type ScopedPrismaClient } from '../core/tenancy/scoped-prisma.service';
 import { SubstrateService } from '../core/substrate/substrate.service';
 import { ActionItemSchema, ACTIONS_ITEM_KIND, type ActionItemProperties } from '@nau/actions';
 
@@ -118,6 +118,23 @@ export class ActionsService {
     const client = await this.scoped.forUser(userId, workspaceId);
     const { parentId, ...properties } = edit;
 
+    // Authoritative cycle guard — ActionsListView.tsx's drag handler already
+    // withholds the drop-place indicator over an item's own descendants
+    // (Samuel's report: dragging a parent into one of its own grandchildren
+    // made "the whole group disappear" — a real cycle, not a rendering
+    // bug), but that is a UI convenience, not a security boundary: a direct
+    // PATCH bypasses it entirely. `parentId` itself, and every id under it,
+    // is forbidden as this block's new parent — an item cannot become a
+    // child of itself or of any of its own descendants at any depth.
+    if (parentId) {
+      if (parentId === id) {
+        throw new BadRequestException('An item cannot be its own parent.');
+      }
+      if (await this.isDescendantOf(client, id, parentId)) {
+        throw new BadRequestException('An item cannot be moved under its own descendant.');
+      }
+    }
+
     const block = await this.substrate.update<ActionItemProperties>(client, id, {
       properties,
       ...(parentId !== undefined && { parentId }),
@@ -130,6 +147,31 @@ export class ActionsService {
   async deleteItem(userId: string, workspaceId: string, id: string) {
     const client = await this.scoped.forUser(userId, workspaceId);
     await this.substrate.remove(client, id);
+  }
+
+  /**
+   * True if `candidateAncestorId` sits anywhere under `id` in the tree —
+   * the check that makes `parentId: candidateAncestorId` a cycle rather
+   * than a real move. BFS over `SubstrateService.children`, one level at a
+   * time: naŭ's action trees are shallow by construction (a person's own
+   * subtasks, not an imported hierarchy), so this costs a handful of
+   * queries in the worst real case, not the deep-recursion risk it would be
+   * against arbitrary depth.
+   */
+  private async isDescendantOf(client: ScopedPrismaClient, id: string, candidateAncestorId: string): Promise<boolean> {
+    let level = await this.substrate.children<ActionItemProperties>(client, id);
+    const seen = new Set<string>();
+    while (level.length > 0) {
+      const next: typeof level = [];
+      for (const block of level) {
+        if (block.id === candidateAncestorId) return true;
+        if (seen.has(block.id)) continue; // guards against a pre-existing cycle in stored data
+        seen.add(block.id);
+        next.push(...(await this.substrate.children<ActionItemProperties>(client, block.id)));
+      }
+      level = next;
+    }
+    return false;
   }
 
   private withHasChildren<T extends { id: string }>(block: T, hasChildren: boolean) {
