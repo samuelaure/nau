@@ -53,6 +53,7 @@ export function ActionRow({
   onMoveTo,
   onAssign,
   level = 0,
+  dropIndicator = null,
 }: {
   item: AgendaItem
   hasChildren: boolean
@@ -71,8 +72,25 @@ export function ActionRow({
   /** Person icon — "assign to". No backend concept exists for this yet (confirmed: no assignee/assignedTo anywhere in @nau/actions or elsewhere) — always a disabled placeholder today. See nau#158. */
   onAssign?: () => void
   level?: number
+  /**
+   * Which drop zone the currently-dragged item (if any) is hovering,
+   * computed by `ActionsListView` from the pointer's real position — not
+   * derived here. `'above'`/`'below'` draw a thin insertion line;
+   * `'on'` highlights the whole row (this is about to become the dragged
+   * item's parent). `null` means nothing is being dragged over this row.
+   */
+  dropIndicator?: 'above' | 'below' | 'on' | null
 }) {
   const id = `${item.blockId}@${item.occurrenceAt}`
+  // No `disabled` here based on `dropIndicator` — a first attempt tried
+  // that (disabling sort participation for the current "on" target alone),
+  // but `useSortable`'s `disabled` only stops a row from being *picked up*,
+  // not from having its own transform recalculated as a *neighbor* being
+  // dragged makes way for it. The real fix lives in ActionsListView: no row
+  // ever animates apart from another during a drag — the `strategy` passed
+  // to `SortableContext` is unconditionally `() => null` — so there is no
+  // live-reorder transform to fight with drag-into-nest in the first place;
+  // `dropIndicator` is the only feedback during the gesture.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
 
   const [isMenuOpen, setIsMenuOpen] = React.useState(false)
@@ -125,12 +143,23 @@ export function ActionRow({
   return (
     <div
       ref={setNodeRef}
+      // Read by ActionsListView's onDragStart to snapshot every row's
+      // original (pre-drag, unshifted) rect — see the comment on
+      // `originalRectsRef` there for why the snapshot matters.
+      data-action-row-id={id}
       style={{ transform: CSS.Transform.toString(transform), transition, marginLeft: level > 0 ? '1.5rem' : 0 }}
       className={cn(
-        'group flex items-center gap-2 rounded-lg px-2 py-1.5',
+        'group relative flex items-center gap-2 rounded-lg px-2 py-1.5',
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
         isDragging && 'opacity-60 shadow-lg',
         item.done && 'opacity-60',
+        // 'on': the whole row highlights — it's about to become the
+        // dragged item's parent. 'above'/'below' get a thin insertion line
+        // instead (rendered below, absolutely positioned) rather than a
+        // background change, matching how every mainstream tree/list drag
+        // (Notion, Linear, VSCode's explorer) distinguishes "into" from
+        // "between".
+        dropIndicator === 'on' && 'bg-emerald-50 ring-2 ring-emerald-400 dark:bg-emerald-950/30 dark:ring-emerald-600',
       )}
       onDoubleClick={(e) => {
         // "Anywhere else than the title text box and other component
@@ -143,6 +172,12 @@ export function ActionRow({
         onOpenInBlockEditor()
       }}
     >
+      {dropIndicator === 'above' && (
+        <div className="absolute -top-px left-2 right-2 h-0.5 rounded-full bg-emerald-500" />
+      )}
+      {dropIndicator === 'below' && (
+        <div className="absolute -bottom-px left-2 right-2 h-0.5 rounded-full bg-emerald-500" />
+      )}
       {/* [DnD 6 points] — visible only on hover, per spec. */}
       <button
         {...attributes}
@@ -232,8 +267,9 @@ export function ActionRow({
           onSave={onTitleChange}
           singleLine
           label="el título"
+          padding="px-1 py-0"
           className={cn(
-            'border-transparent bg-transparent px-1 py-0 text-sm text-gray-800 hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-gray-700/40',
+            'border-transparent bg-transparent text-sm text-gray-800 hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-gray-700/40',
             item.done && 'text-gray-400 line-through dark:text-gray-500',
           )}
         />

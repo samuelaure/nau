@@ -5,9 +5,11 @@ import {
   DndContext,
   KeyboardSensor,
   PointerSensor,
-  closestCenter,
+  rectIntersection,
   useSensor,
   useSensors,
+  type DragStartEvent,
+  type DragMoveEvent,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -94,29 +96,106 @@ export function ActionsListView({ date }: { date: Date }) {
 
   const ids = React.useMemo(() => order.map((i) => `${i.blockId}@${i.occurrenceAt}`), [order])
 
+  /**
+   * Which drop zone the pointer is over right now: `{ overId, band }`, or
+   * `null` when nothing is being dragged or the pointer isn't over any row.
+   * Computed live in `onDragMove` from each row's *original* (pre-drag,
+   * unshifted) rect — captured once in `onDragStart` — never from `over.rect`
+   * mid-drag. `over.rect` reflects whatever `verticalListSortingStrategy`'s
+   * live-reorder transform has already done to the row, which is exactly
+   * the moving target that made "on" undetectable before this rewrite: as
+   * neighboring rows shift to make way, the row currently nearest the
+   * cursor keeps sliding out from under it, so its *center* — what the old
+   * closestCenter-based calculation compared against — never holds still
+   * long enough to land in the middle band. Rows' original positions don't
+   * move (only their visual transform does), so comparing against those
+   * gives a stable answer throughout the whole gesture.
+   */
+  const [dropTarget, setDropTarget] = React.useState<{ overId: string; band: 'above' | 'below' | 'on' } | null>(null)
+  const originalRectsRef = React.useRef<Map<string, DOMRect>>(new Map())
+
+  const onDragStart = (event: DragStartEvent) => {
+    const rects = new Map<string, DOMRect>()
+    for (const id of ids) {
+      const node = document.querySelector(`[data-action-row-id="${CSS.escape(id)}"]`)
+      if (node) rects.set(id, node.getBoundingClientRect())
+    }
+    originalRectsRef.current = rects
+  }
+
+  const bandFor = (pointerCenter: number, rect: DOMRect): 'above' | 'below' | 'on' => {
+    const band = rect.height * 0.25
+    if (pointerCenter < rect.top + band) return 'above'
+    if (pointerCenter > rect.bottom - band) return 'below'
+    return 'on'
+  }
+
+  const onDragMove = (event: DragMoveEvent) => {
+    const { active, over } = event
+    if (!over || active.id === over.id) {
+      setDropTarget(null)
+      return
+    }
+    const draggedRect = active.rect.current.translated
+    const targetRect = originalRectsRef.current.get(String(over.id))
+    if (!draggedRect || !targetRect) {
+      setDropTarget(null)
+      return
+    }
+    const pointerCenter = draggedRect.top + draggedRect.height / 2
+    setDropTarget({ overId: String(over.id), band: bandFor(pointerCenter, targetRect) })
+  }
+
+  // No live-reorder animation, ever — `sortingStrategy` always returns
+  // `null`. This is a real, known dnd-kit incompatibility, not a bug in the
+  // band math: `verticalListSortingStrategy` and "drop onto a row to nest
+  // it" are two features that want the same gesture to mean different
+  // things. The strategy computes every row's transform every frame from
+  // the live active/over rects so that OTHER rows visibly slide out of the
+  // way — which is exactly right for pure reordering, and exactly wrong
+  // here, because the row a user is trying to nest *into* is one of the
+  // rows sliding away from the cursor, fighting the "acercar el item
+  // arrastrado a otra acción" gesture the whole feature exists for. Three
+  // things were tried and measured (Playwright, a real Chromium instance)
+  // before landing here:
+  //   1. `useSortable`'s own `disabled` on the target row alone — only
+  //      stops a row from being *picked up*, not from having its position
+  //      recalculated as a neighbor makes way for the drag.
+  //   2. Freezing `SortableContext`'s `items` array — measured live: the
+  //      target row still carried a real `translate3d(0px, -38px, 0px)`
+  //      transform with the array frozen. The strategy doesn't only react
+  //      to the `items` array changing; it recomputes from live rects
+  //      regardless of the array's contents.
+  //   3. Returning `null` only while the pointer's own band is "on" —
+  //      measured correct for the one row being hovered in isolation
+  //      (Playwright), but the *transition* into and out of that state is
+  //      where the real problem was: right up to the moment "on" kicks in,
+  //      neighbors are still actively sliding to make room, so the target
+  //      keeps moving out from under the cursor on approach — which is
+  //      exactly Samuel's report ("los demás items se mueven en vivo... es
+  //      difícil el drag-into"). Isolating the already-"on" row and
+  //      measuring it static proved nothing about the approach, the same
+  //      gap that made bug #2 look fixed in isolation while the real
+  //      layout still moved.
+  // The actual fix Notion/Linear/VSCode's explorer all converge on for
+  // this exact conflict: never animate rows sliding apart during the drag
+  // at all. Every row stays exactly where it started, full stop; the drop
+  // zone communicates entirely through `dropIndicator` (the line above/
+  // below, or the "on" highlight) already rendered by ActionRow. The
+  // reorder itself still happens — just once, on drop (`onDragEnd`
+  // below), not as a live preview.
+  const sortingStrategy: typeof verticalListSortingStrategy = () => null
+
   const onDragEnd = (event: DragEndEvent) => {
     const { active, over } = event
-    if (!over || active.id === over.id) return
+    const resolvedDropTarget = dropTarget
+    setDropTarget(null)
+    if (!over || active.id === over.id || !resolvedDropTarget) return
     const from = ids.indexOf(String(active.id))
     const to = ids.indexOf(String(over.id))
     if (from < 0 || to < 0) return
 
-    // Dropping "on" the middle third of a row nests the dragged item under
-    // it, instead of reordering past it — same 25/75% band Dashboard.tsx's
-    // old HTML5 drop handler used (position: 'above'/'below'/'on'), applied
-    // to @dnd-kit's own rects instead of native drag events. `over.rect` is
-    // the target's own box; `active.rect.current.translated` is where the
-    // dragged element actually ended up, which is what the cursor's own
-    // position determined.
-    const draggedRect = active.rect.current.translated
-    const isOnTarget = (() => {
-      if (!draggedRect) return false
-      const draggedCenter = draggedRect.top + draggedRect.height / 2
-      const band = over.rect.height * 0.25
-      return draggedCenter > over.rect.top + band && draggedCenter < over.rect.top + over.rect.height - band
-    })()
-
-    if (isOnTarget) {
+    if (resolvedDropTarget.band === 'on') {
       const targetBlockId = order[to].blockId
       const draggedBlockId = order[from].blockId
       // Dropping an item onto itself, or onto its own current parent
@@ -210,14 +289,16 @@ export function ActionsListView({ date }: { date: Date }) {
   const renderRow = (item: AgendaItem, level: number): React.ReactNode => {
     const children = childrenOf(item.blockId)
     const isExpanded = expandedIds.has(item.blockId)
+    const rowId = `${item.blockId}@${item.occurrenceAt}`
     return (
-      <React.Fragment key={`${item.blockId}@${item.occurrenceAt}`}>
+      <React.Fragment key={rowId}>
         <ActionRow
           item={item}
           level={level}
           hasChildren={children.length > 0}
           childCount={children.length}
           childrenExpanded={isExpanded}
+          dropIndicator={dropTarget?.overId === rowId ? dropTarget.band : null}
           onToggleChildrenExpanded={() =>
             setExpandedIds((prev) => {
               const next = new Set(prev)
@@ -287,26 +368,48 @@ export function ActionsListView({ date }: { date: Date }) {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <DndContext
+        sensors={sensors}
+        // rectIntersection, not closestCenter: this only needs to know
+        // which row's box the dragged item overlaps, not which center is
+        // nearest — the actual above/below/on decision is bandFor's job,
+        // computed against each row's original rect in onDragMove/onDragEnd.
+        collisionDetection={rectIntersection}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
+        <SortableContext items={ids} strategy={sortingStrategy}>
           <div className="space-y-0.5">{roots.map((item) => renderRow(item, 0))}</div>
         </SortableContext>
       </DndContext>
 
-      {/* Mirrors ActionRow's own left cluster widths (drag handle, sub-
-          action toggle, checkmark — invisible placeholders here, not
-          rendered controls) so "+ Add action"'s text lands at the exact
-          same x-position as every row's own title, rather than flush
-          against the container's edge. Same gap-2/px-2/py-1.5 as
-          ActionRow's root, for the same reason. */}
+      {/* The whole "+ Add action" (icon and text together) must start
+          exactly where a row's own title starts — not just the text, with
+          the + sitting where the checkmark does. Mirrors ActionRow's full
+          left cluster (drag handle + sub-action toggle + checkmark, same
+          wrapper elements — not just the icons alone, since the toggle's
+          own p-0.5 alone adds 4px an icon-only placeholder doesn't
+          reproduce) as one invisible block *before* the Plus icon, rather
+          than interleaving Plus among the placeholders — that was the
+          earlier mistake: it put + where the checkmark sits instead of
+          where the title starts, after all three. Same gap-2/px-2/py-1.5
+          as ActionRow's root, for the same reason. */}
       <button
         onClick={() => void handleAddAction()}
-        className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:hover:bg-gray-800/60 dark:hover:text-gray-300"
+        className="group mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:hover:bg-gray-800/60 dark:hover:text-gray-300"
       >
-        <GripVertical className="h-4 w-4 invisible" />
-        <ChevronRight className="h-3.5 w-3.5 invisible" />
-        <Plus className="h-4 w-4 shrink-0" />
-        Add action
+        <span className="invisible flex shrink-0 items-center gap-2" aria-hidden>
+          <GripVertical className="h-4 w-4" />
+          <span className="rounded p-0.5">
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+          <span className="flex h-4 w-4 items-center justify-center" />
+        </span>
+        <span className="flex items-center gap-2">
+          <Plus className="h-4 w-4 shrink-0" />
+          Add action
+        </span>
       </button>
 
       {openBlock && (

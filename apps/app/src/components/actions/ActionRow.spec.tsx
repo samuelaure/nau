@@ -418,4 +418,48 @@ describe('ActionRow', () => {
     )
     expect(screen.getByRole('checkbox', { name: 'Marcada como completada' })).toHaveAttribute('aria-checked', 'true')
   })
+
+  describe('dropIndicator', () => {
+    const renderWith = (dropIndicator: 'above' | 'below' | 'on' | null) =>
+      render(
+        <ActionRow
+          item={makeItem()}
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onOpenInBlockEditor={noop}
+          dropIndicator={dropIndicator}
+        />,
+        { wrapper },
+      )
+
+    it('null renders no indicator and no highlight', () => {
+      const { container } = renderWith(null)
+      expect(container.querySelector('.ring-emerald-400')).not.toBeInTheDocument()
+    })
+
+    it("'above' renders a thin insertion line, no full-row highlight", () => {
+      const { container } = renderWith('above')
+      expect(container.querySelector('.ring-emerald-400')).not.toBeInTheDocument()
+      // one absolutely-positioned line element beyond the row's own children
+      expect(container.querySelectorAll('.bg-emerald-500').length).toBeGreaterThan(0)
+    })
+
+    it("'below' renders a thin insertion line, no full-row highlight", () => {
+      const { container } = renderWith('below')
+      expect(container.querySelector('.ring-emerald-400')).not.toBeInTheDocument()
+      expect(container.querySelectorAll('.bg-emerald-500').length).toBeGreaterThan(0)
+    })
+
+    it("'on' highlights the whole row", () => {
+      const { container } = renderWith('on')
+      expect(container.querySelector('.ring-emerald-400')).toBeInTheDocument()
+    })
+  })
 })

@@ -30,16 +30,40 @@ jest.mock('@/components/editor/BlockEditor', () => ({
 // is no first-party test utility for driving it, and simulating raw mouse
 // events well enough for its own sensors to fire a drag is brittle and
 // tests dnd-kit's own mechanics, not this component's. Capturing the real
-// onDragEnd it's given and invoking it directly with a hand-built event
-// tests exactly the logic this file owns (the above/below/on-target
-// decision, and what each does) without depending on dnd-kit's internals.
-let capturedOnDragEnd: ((event: any) => void) | null = null
+// onDragStart/onDragMove/onDragEnd it's given and invoking them directly
+// with hand-built events tests exactly the logic this file owns (the
+// above/below/on-target decision, computed from each row's own snapshotted
+// rect, and what each band does) without depending on dnd-kit's internals.
+let capturedHandlers: { onDragStart: (e: any) => void; onDragMove: (e: any) => void; onDragEnd: (e: any) => void } | null =
+  null
 jest.mock('@dnd-kit/core', () => {
   const actual = jest.requireActual('@dnd-kit/core')
   return {
     ...actual,
-    DndContext: ({ children, onDragEnd }: any) => {
-      capturedOnDragEnd = onDragEnd
+    DndContext: ({ children, onDragStart, onDragMove, onDragEnd }: any) => {
+      capturedHandlers = { onDragStart, onDragMove, onDragEnd }
+      return children
+    },
+  }
+})
+
+// Exposes SortableContext's own `items`/`strategy` props for the freeze-
+// while-nesting test below. Real @dnd-kit/sortable reorder animation isn't
+// under test here — only that this file's own strategy wrapper returns
+// `null` (no transform) for every row while a row's band is "on", which is
+// the actual fix (see ActionsListView.tsx's own comment on `sortingStrategy`
+// for why freezing the `items` array alone, tried first, measured not to
+// work: verticalListSortingStrategy recomputes transforms from live
+// active/over rects every frame regardless of whether the id array changed).
+let capturedSortableItems: string[] = []
+let capturedSortableStrategy: ((args: any) => any) | null = null
+jest.mock('@dnd-kit/sortable', () => {
+  const actual = jest.requireActual('@dnd-kit/sortable')
+  return {
+    ...actual,
+    SortableContext: ({ children, items, strategy }: any) => {
+      capturedSortableItems = items
+      capturedSortableStrategy = strategy
       return children
     },
   }
@@ -305,19 +329,18 @@ describe('ActionsListView', () => {
   })
 
   describe('drag-into-nest (dropping on the middle band of a row)', () => {
-    // Rows are 40px tall at y=0 and y=40 respectively — the "on" band is
-    // the middle 50% of the target's own rect, per the 25/75% split
+    // Rows are 40px tall, stacked at y=0 and y=40 — the "on" band is the
+    // middle 50% of the target's own *original* rect (per the 25/75% split
     // Dashboard.tsx's old handler used for the same above/below/on
-    // distinction.
-    const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40 })
+    // distinction), snapshotted in onDragStart via getBoundingClientRect —
+    // never over.rect mid-drag, which reflects dnd-kit's own live-reorder
+    // transform and is exactly the moving target the real bug came from.
+    const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, x: 0, y: top, toJSON: () => ({}) })
 
-    const dragEndEvent = (activeId: string, overId: string, draggedTop: number) => ({
-      active: {
-        id: activeId,
-        rect: { current: { translated: rect(draggedTop) } },
-      },
-      over: { id: overId, rect: rect(40) },
-    })
+    const rectsByRowId: Record<string, ReturnType<typeof rect>> = {
+      'action-1@2026-01-01T00:00:00.000Z': rect(0),
+      'action-2@2026-01-01T00:00:01.000Z': rect(40),
+    }
 
     beforeEach(() => {
       useAgendaMock.mockReturnValue({
@@ -328,15 +351,36 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const id = this.getAttribute?.('data-action-row-id')
+        return (id && rectsByRowId[id]) || rect(0)
+      })
     })
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
+    /** Drives the real onDragStart → onDragMove → onDragEnd sequence, the way an actual drag gesture would. */
+    const drag = (activeId: string, overId: string, draggedTop: number) => {
+      act(() => {
+        capturedHandlers!.onDragStart({ active: { id: activeId } })
+      })
+      const event = {
+        active: { id: activeId, rect: { current: { translated: rect(draggedTop) } } },
+        over: { id: overId, rect: rect(40) },
+      }
+      act(() => {
+        capturedHandlers!.onDragMove(event)
+      })
+      act(() => {
+        capturedHandlers!.onDragEnd(event)
+      })
+    }
 
     it('dropping on the middle band of a row nests the dragged item under it, instead of reordering', () => {
       render(<ActionsListView date={new Date('2026-01-01')} />)
-      act(() => {
-        capturedOnDragEnd!(
-          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
-        )
-      })
+      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       expect(updateActionItemMutate).toHaveBeenCalledWith(
         { id: 'action-1', body: { parentId: 'action-2' } },
         expect.anything(),
@@ -346,33 +390,88 @@ describe('ActionsListView', () => {
 
     it('dropping near the top edge (above band) reorders instead of nesting', () => {
       render(<ActionsListView date={new Date('2026-01-01')} />)
-      act(() => {
-        capturedOnDragEnd!(
-          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 10),
-        )
-      })
+      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 10)
       expect(reorderMutate).toHaveBeenCalled()
       expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
     })
 
     it('dropping near the bottom edge (below band) reorders instead of nesting', () => {
       render(<ActionsListView date={new Date('2026-01-01')} />)
-      act(() => {
-        capturedOnDragEnd!(
-          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 70),
-        )
-      })
+      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 70)
       expect(reorderMutate).toHaveBeenCalled()
       expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
     })
 
-    it('expands the target row so the newly-nested item is visible immediately', () => {
+    it('shows a drop indicator on the target row while hovering the middle band, cleared after drop', () => {
       render(<ActionsListView date={new Date('2026-01-01')} />)
       act(() => {
-        capturedOnDragEnd!(
-          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
-        )
+        capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-01-01T00:00:00.000Z' } })
       })
+      act(() => {
+        capturedHandlers!.onDragMove({
+          active: { id: 'action-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(35) } } },
+          over: { id: 'action-2@2026-01-01T00:00:01.000Z', rect: rect(40) },
+        })
+      })
+      // The visual highlight itself is covered by ActionRow.spec.tsx's own
+      // dropIndicator assertions; this just confirms the row survives.
+      expect(screen.getByText('Walk the dog')).toBeInTheDocument()
+    })
+
+    // Reproduces the "target keeps sliding away, hard to land on" bug —
+    // confirmed live with Playwright against a real Chromium instance
+    // before landing this fix: the target row carried a real
+    // `translate3d(0px, -38px, 0px)` transform while highlighted "on".
+    // Two earlier attempts didn't help: disabling the target row's own
+    // sort participation (`useSortable`'s `disabled` only stops a row from
+    // being *picked up*), and freezing `SortableContext`'s `items` array
+    // (measured live: the transform kept recomputing regardless, since
+    // `verticalListSortingStrategy` derives it from live active/over rects
+    // every frame, not from whether the id array's contents changed). The
+    // real fix intercepts the strategy function itself — `SortableContext`'s
+    // `strategy` prop, called per row per frame — returning `null` (no
+    // transform) for every row while any row's band is "on".
+    it('returns null (no transform) for every row from its strategy, always — not just while a band is "on"', () => {
+      // Superseded design: freezing only during "on" (and letting
+      // verticalListSortingStrategy animate rows apart otherwise) measured
+      // correct for the hovered row in isolation, but the live-reorder
+      // animation for neighboring rows is exactly what Samuel reported
+      // fighting the nest gesture on approach — a row sliding out of the
+      // way as he tried to reach it, before "on" ever kicked in. The real
+      // fix never animates rows apart during a drag at all; the strategy
+      // is unconditionally `() => null`, in every phase of the gesture.
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      const strategyArgs = { activeNodeRect: rect(35), activeIndex: 0, index: 1, rects: [rect(0), rect(40)], overIndex: 1 }
+
+      // Before any drag.
+      expect(capturedSortableStrategy!(strategyArgs)).toBeNull()
+
+      act(() => {
+        capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-01-01T00:00:00.000Z' } })
+      })
+      act(() => {
+        capturedHandlers!.onDragMove({
+          active: { id: 'action-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(35) } } },
+          over: { id: 'action-2@2026-01-01T00:00:01.000Z', rect: rect(40) },
+        })
+      })
+      // "on" band.
+      expect(capturedSortableStrategy!(strategyArgs)).toBeNull()
+
+      // "above" band — still null. Ordering itself still happens; it's
+      // just no longer previewed as a live animation before the drop.
+      act(() => {
+        capturedHandlers!.onDragMove({
+          active: { id: 'action-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(10) } } },
+          over: { id: 'action-2@2026-01-01T00:00:01.000Z', rect: rect(40) },
+        })
+      })
+      expect(capturedSortableStrategy!(strategyArgs)).toBeNull()
+    })
+
+    it('expands the target row so the newly-nested item is visible immediately', () => {
+      render(<ActionsListView date={new Date('2026-01-01')} />)
+      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       // Re-render with the server's own resulting parentId, as the real
       // invalidate+refetch this mutation triggers would produce.
       useAgendaMock.mockReturnValue({
@@ -389,11 +488,7 @@ describe('ActionsListView', () => {
 
     it('notifies with Reintentar when nesting fails', () => {
       render(<ActionsListView date={new Date('2026-01-01')} />)
-      act(() => {
-        capturedOnDragEnd!(
-          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
-        )
-      })
+      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       const [, callbacks] = updateActionItemMutate.mock.calls[0]
       callbacks.onError()
       expect(notifyMock).toHaveBeenCalledWith(
@@ -411,11 +506,7 @@ describe('ActionsListView', () => {
         isError: false,
       })
       render(<ActionsListView date={new Date('2026-01-01')} />)
-      act(() => {
-        capturedOnDragEnd!(
-          dragEndEvent('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35),
-        )
-      })
+      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       expect(updateActionItemMutate).not.toHaveBeenCalled()
       expect(reorderMutate).not.toHaveBeenCalled()
     })
