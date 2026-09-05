@@ -36,6 +36,24 @@
     --radius: 0.5rem;
   }
 
+  /*
+   * First-paint sidebar width — see the `sidebar-collapsed` class applied
+   * by layout.tsx's inline script, before React ever mounts. Once
+   * AppShell/Sidebar mount, their own inline `style` (driven by
+   * shell-store.ts's real isSidebarOpen) overrides these every time, so
+   * this only has to be right for the single frame before that happens.
+   * `data-app-shell-aside`/`data-app-shell-main` are stable selectors for
+   * exactly that first-paint target — not a Tailwind class, which could be
+   * purged/renamed, and not the bare `aside`/`main` tags, which aren't
+   * guaranteed unique to this one shell.
+   */
+  html.sidebar-collapsed [data-app-shell-aside] {
+    width: 64px;
+  }
+  html.sidebar-collapsed [data-app-shell-main] {
+    margin-left: 64px;
+  }
+
   .dark {
     --background: 240 10% 3.9%;
     --foreground: 0 0% 98%;

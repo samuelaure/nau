@@ -162,6 +162,69 @@ describe('ActionsService', () => {
 
       expect(update).toHaveBeenCalledWith({}, 'item-1', { properties: {}, parentId: null });
     });
+
+    describe('cycle guard', () => {
+      // Authoritative — the real defense. ActionsListView.tsx's drag
+      // handler also withholds the UI's drop indicator over an item's own
+      // descendants, but that's a convenience a direct PATCH bypasses
+      // entirely; this is what makes the rule actually hold. The incident
+      // that prompted it: dragging a parent into one of its own
+      // grandchildren made "the whole group disappear" (a real cycle in
+      // stored parentId, not a rendering bug).
+      it('rejects an item becoming its own parent', async () => {
+        await expect(service.updateItem('u-1', 'ws-1', 'item-1', { parentId: 'item-1' })).rejects.toThrow(
+          'An item cannot be its own parent.',
+        );
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('rejects moving an item under its direct child', async () => {
+        children.mockImplementation(async (_client: unknown, parentId: string) =>
+          parentId === 'item-1' ? [itemBlock({ id: 'child-1', parentId: 'item-1' })] : [],
+        );
+
+        await expect(service.updateItem('u-1', 'ws-1', 'item-1', { parentId: 'child-1' })).rejects.toThrow(
+          'An item cannot be moved under its own descendant.',
+        );
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('rejects moving an item under a grandchild — the exact incident reported (nesting a parent into its own grandchild)', async () => {
+        children.mockImplementation(async (_client: unknown, parentId: string) => {
+          if (parentId === 'item-1') return [itemBlock({ id: 'child-1', parentId: 'item-1' })];
+          if (parentId === 'child-1') return [itemBlock({ id: 'grandchild-1', parentId: 'child-1' })];
+          return [];
+        });
+
+        await expect(service.updateItem('u-1', 'ws-1', 'item-1', { parentId: 'grandchild-1' })).rejects.toThrow(
+          'An item cannot be moved under its own descendant.',
+        );
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('allows moving an item under an unrelated block — not every parentId change is a cycle', async () => {
+        children.mockResolvedValue([]);
+
+        await service.updateItem('u-1', 'ws-1', 'item-1', { parentId: 'unrelated-1' });
+
+        expect(update).toHaveBeenCalledWith({}, 'item-1', { properties: {}, parentId: 'unrelated-1' });
+      });
+
+      it('does not loop forever against a pre-existing cycle already in stored data', async () => {
+        // Defensive: if parentId cycles somehow already exist (a bug
+        // elsewhere, a manual DB edit), the BFS must terminate rather than
+        // spin — a `seen` guard, not a depth limit, since a real tree could
+        // legitimately be deep.
+        children.mockImplementation(async (_client: unknown, parentId: string) => {
+          if (parentId === 'item-1') return [itemBlock({ id: 'a', parentId: 'item-1' })];
+          if (parentId === 'a') return [itemBlock({ id: 'b', parentId: 'a' })];
+          if (parentId === 'b') return [itemBlock({ id: 'a', parentId: 'b' })]; // cycle back to 'a'
+          return [];
+        });
+
+        await expect(service.updateItem('u-1', 'ws-1', 'item-1', { parentId: 'unrelated-1' })).resolves.toBeDefined();
+      });
+    });
   });
 
   describe('deleteItem', () => {

@@ -185,7 +185,15 @@ export function EditableItem({
           <div className="absolute -top-1 left-0 w-full h-0.5 bg-blue-500 rounded-full z-10" />
         )}
         <div className="relative flex items-start p-1 pr-14">
-          {(item.type === 'action' || item.type === 'habit' || item.type === 'appointment') && (
+          {/* 'appointment' dropped (nau#139) — no longer a real Block.type
+              any code path produces; an appointment is now actions.item
+              with properties.isFixed. Not replaced with a check for
+              'actions.item': home/page.tsx's actionToBlock bridge always
+              stamps the legacy type: 'action' literal (confirmed by
+              reading it), regardless of the row's real stored type — so
+              this component never actually sees 'actions.item' through
+              that path. */}
+          {(item.type === 'action' || item.type === 'habit') && (
             <input
               type="checkbox"
               checked={isDone}

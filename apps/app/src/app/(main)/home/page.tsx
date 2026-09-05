@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
+import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { useGetNotes, type Note } from '@/references/use-notes'
 import { useGetActionItems, type ActionItem } from '@/actions/use-action-items'
 import { groupBlocksByDate, buildHierarchy, formatDisplayDate } from '@9nau/core'
@@ -11,6 +12,7 @@ import { useTrayContents, ROOT_TRAY_ID } from '@/gtd/use-gtd'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
+import { ActionsListView } from '@/components/actions/ActionsListView'
 import { ContentTopBar, type ContentTabDef } from '@/core/shell/content-topbar'
 import { Breadcrumb } from '@/core/shell/breadcrumb'
 // TEMPORARY — the chatarrería (see content-topbar.tsx). Two parallel
@@ -115,8 +117,33 @@ const HOME_TABS: Array<ContentTabDef<HomeTab>> = [
   { id: 'homeCapture', label: 'HomeCapture' },
 ]
 
+const HOME_TAB_IDS = new Set<string>(HOME_TABS.map((t) => t.id))
+const DEFAULT_HOME_TAB: HomeTab = 'overview'
+
+/** Bare `/home` (no `?tab=`) means Overview; an unrecognized value falls back to Overview too, rather than 404ing or silently picking Bandeja. */
+function parseHomeTab(raw: string | null): HomeTab {
+  if (raw && HOME_TAB_IDS.has(raw)) return raw as HomeTab
+  return DEFAULT_HOME_TAB
+}
+
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<HomeTab>('bandeja')
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const activeTab = parseHomeTab(searchParams.get('tab'))
+  // Overview is the implicit default and never appears in the URL — landing
+  // on it keeps the address bar at bare `/home`, matching what a fresh visit
+  // already looks like instead of immediately rewriting it to `?tab=overview`.
+  const setActiveTab = useCallback(
+    (tab: HomeTab) => {
+      const params = new URLSearchParams(searchParams.toString())
+      if (tab === DEFAULT_HOME_TAB) params.delete('tab')
+      else params.set('tab', tab)
+      const query = params.toString()
+      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+    },
+    [router, pathname, searchParams],
+  )
   const activeWorkspaceId = useActiveWorkspaceId()
   const setAllBlocks = useDashboardStore((s) => s.actions.setAllBlocks)
 
@@ -226,11 +253,15 @@ export default function HomePage() {
           <div className="mx-auto max-w-6xl">
             <HomeCapture />
           </div>
+        ) : activeTab === 'acciones' ? (
+          // ActionRow/ActionsListView, built 2026-09-04 per the layout spec
+          // in tmp/flows/IMPLEMENTATION-PLAN.md §4. Does not touch Dashboard/
+          // ActionsSection/EditableItem (still serving the quarantined
+          // "ActionsSection" tab above, until nau#146 consolidates them).
+          <ActionsListView date={new Date()} />
         ) : activeTab !== 'bandeja' ? (
-          // Overview/Acciones/Journal/References/Ideas are intentionally
-          // empty for now — only Bandeja (the GTD General tray,
-          // Keep-equivalent) is being built in this pass.
-          // JournalView/SearchView/ProjectsView still exist, just not
+          // Overview/Journal/References/Ideas are intentionally empty for
+          // now. JournalView/SearchView/ProjectsView still exist, just not
           // mounted onto any tab yet.
           <div className="mx-auto max-w-6xl py-16 text-center text-sm text-gray-400 dark:text-gray-500">
             Próximamente.

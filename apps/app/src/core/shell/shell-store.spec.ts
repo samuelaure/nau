@@ -4,16 +4,25 @@ describe('shell-store', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.classList.remove('dark')
-    useShellStore.setState({ isSidebarOpen: true, isDarkMode: true, notesViewMode: 'grid' })
+    useShellStore.setState({ isSidebarOpen: false, isDarkMode: true, notesViewMode: 'grid' })
   })
 
   it('starts dark by default (SSR-safe, matches the inline anti-flash script in layout.tsx)', () => {
     expect(useShellStore.getState().isDarkMode).toBe(true)
   })
 
-  it('toggleSidebar flips isSidebarOpen', () => {
+  it('starts collapsed by default (SSR-safe, matches the inline anti-flash script in layout.tsx)', () => {
+    expect(useShellStore.getState().isSidebarOpen).toBe(false)
+  })
+
+  it('toggleSidebar flips isSidebarOpen and persists it', () => {
+    useShellStore.getState().toggleSidebar()
+    expect(useShellStore.getState().isSidebarOpen).toBe(true)
+    expect(localStorage.getItem('nau:sidebar-open')).toBe('open')
+
     useShellStore.getState().toggleSidebar()
     expect(useShellStore.getState().isSidebarOpen).toBe(false)
+    expect(localStorage.getItem('nau:sidebar-open')).toBe('closed')
   })
 
   it('toggleDarkMode flips the flag, persists it, and toggles the html class', () => {
@@ -61,6 +70,21 @@ describe('shell-store', () => {
       localStorage.setItem('nau:theme', 'light')
       useShellStore.getState().hydrateFromStorage()
       expect(document.documentElement.classList.contains('dark')).toBe(false)
+    })
+
+    it('picks up a previously-open sidebar', () => {
+      localStorage.setItem('nau:sidebar-open', 'open')
+      useShellStore.getState().hydrateFromStorage()
+      expect(useShellStore.getState().isSidebarOpen).toBe(true)
+    })
+
+    it('defaults to collapsed when nothing is stored, or anything other than "open" is', () => {
+      useShellStore.getState().hydrateFromStorage()
+      expect(useShellStore.getState().isSidebarOpen).toBe(false)
+
+      localStorage.setItem('nau:sidebar-open', 'something-unexpected')
+      useShellStore.getState().hydrateFromStorage()
+      expect(useShellStore.getState().isSidebarOpen).toBe(false)
     })
   })
 })

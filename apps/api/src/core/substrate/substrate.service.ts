@@ -8,6 +8,13 @@ import type {
   FindBlocksQuery,
 } from './substrate.contract';
 
+// `appointment` (nau#139): no longer a type any code path produces — an
+// appointment is `actions.item` with `properties.isFixed: true`
+// (packages/actions/src/schemas.ts). Kept here only as a read-side safety
+// net for a row that predates the migration reappearing (a restored
+// backup, an unmigrated corner) — the one row that ever carried it (same
+// id in both local dev and production) was migrated directly, confirmed
+// via query, not assumed.
 const LEGACY_TYPES: Record<string, string[]> = {
   'actions.item': ['action', 'habit', 'appointment'],
   'references.note': ['note'],

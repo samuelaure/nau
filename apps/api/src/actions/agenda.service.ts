@@ -17,8 +17,17 @@ import {
 import { WorkspaceTimeService } from '../time/workspace-time.service';
 import { OccurrencesService, type OccurrenceRef } from '../time/occurrences.service';
 
-/** Block types that belong on an agenda. */
-const AGENDA_TYPES = ['actions.item', 'action', 'habit', 'appointment'];
+/**
+ * Block types that belong on an agenda.
+ *
+ * `appointment` used to be a fourth type here, alongside the legacy
+ * `action`/`habit` — nau#139 retired it: an appointment isn't structurally
+ * different from any other `actions.item`, just one with `properties.isFixed:
+ * true` (packages/actions/src/schemas.ts). The one row that ever carried
+ * `type: 'appointment'` (in both local dev and production) was migrated
+ * before this line changed — confirmed via direct query, not assumed.
+ */
+const AGENDA_TYPES = ['actions.item', 'action', 'habit'];
 
 export interface AgendaItem {
   blockId: string;
@@ -52,6 +61,15 @@ export interface AgendaItem {
   /** An estimate rather than a commitment. Only anchored schedules produce these. */
   projected: boolean;
   done: boolean;
+  /**
+   * The instant this occurrence was actually ticked, or null if not done.
+   * Default-sort key for Actions' completed-items grouping (they render
+   * above the pending ones, most-recently-completed first, sortOrder still
+   * theirs to reorder manually within that group) — real tick time, not the
+   * occurrence's planned date, so a task planned for Monday but ticked
+   * Wednesday sorts among Wednesday's completions.
+   */
+  completedAt: string | null;
   sortOrder: number;
   estimateMinutes: number | null;
   priority: string | null;
@@ -377,6 +395,7 @@ export class AgendaService {
       isHabit: occurrence.recurring,
       projected: occurrence.projected,
       done: history.done.has(completionKey(block.id, occurrence.occurrenceAt)),
+      completedAt: history.completedAt.get(completionKey(block.id, occurrence.occurrenceAt))?.toISOString() ?? null,
       sortOrder: (props['sortOrder'] as number) ?? 0,
       estimateMinutes: (props['estimateMinutes'] as number) ?? null,
       priority: (props['priority'] as string) ?? null,
@@ -489,11 +508,21 @@ export class AgendaService {
         },
       },
       orderBy: { createdAt: 'asc' },
-      select: { type: true, blockId: true, metadata: true },
+      select: { type: true, blockId: true, metadata: true, createdAt: true },
     });
 
     const done = new Set<string>();
     const lastCompletion = new Map<string, Date>();
+    // The *real* instant an occurrence was ticked, keyed by the same
+    // `completionKey` as `done` (per-occurrence, not per-block) — distinct
+    // from `lastCompletion`/`when` below, which use the event's
+    // `occurrenceAt` metadata (the planned moment the completed occurrence
+    // belonged to, tracked for carry-over/reopen logic). Actions' new
+    // completed-items ordering (nau: default-sort completed items by when
+    // they were completed) needs the former: a task planned for Monday but
+    // actually ticked Wednesday should sort among Wednesday's completions,
+    // not Monday's.
+    const completedAt = new Map<string, Date>();
     const rescheduled = new Map<string, number>();
 
     for (const ev of events) {
@@ -509,10 +538,12 @@ export class AgendaService {
 
       if (ev.type === 'occurrence.completed') {
         done.add(key);
+        completedAt.set(key, ev.createdAt);
         const previous = lastCompletion.get(ev.blockId);
         if (!previous || when > previous) lastCompletion.set(ev.blockId, when);
       } else {
         done.delete(key);
+        completedAt.delete(key);
         // Reopening the latest completion moves the anchor back. Recomputing it
         // exactly would need the full history; taking the reopened instant out
         // is enough, because a reopened occurrence is due again.
@@ -523,7 +554,7 @@ export class AgendaService {
       }
     }
 
-    return { done, lastCompletion, rescheduled };
+    return { done, lastCompletion, completedAt, rescheduled };
   }
 
   /**
@@ -604,6 +635,8 @@ export class AgendaService {
 interface History {
   done: Set<string>;
   lastCompletion: Map<string, Date>;
+  /** Real tick instant per occurrence (`completionKey`), not per block — see `historyFor`'s own comment. */
+  completedAt: Map<string, Date>;
   rescheduled: Map<string, number>;
 }
 

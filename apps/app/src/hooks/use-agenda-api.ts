@@ -33,6 +33,8 @@ export interface AgendaItem {
   /** An estimate rather than a commitment. Only anchored schedules produce these. */
   projected: boolean
   done: boolean
+  /** Real tick instant, or null if not done — see agenda.service.ts's own field comment. Actions' completed-items grouping default-sorts by this, most recent first. */
+  completedAt: string | null
   sortOrder: number
   estimateMinutes: number | null
   priority: string | null

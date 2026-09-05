@@ -113,7 +113,7 @@ CATEGORIES ALLOWED:
 - action: A concrete, actionable task. Extract priority and deadline if mentioned.
 - project: A larger goal with multiple steps.
 - habit: A recurring behavior.
-- appointment: A scheduled event or meeting. Extract datetime.
+- appointment: A scheduled event or meeting, fixed at its moment — not rescheduled if missed. Extract the date/time as deadline if mentioned (there is no dedicated exact-time field yet — see nau#139).
 - someday_maybe: An idea to do someday but not actionable soon.
 - reference: Useful knowledge, facts, or information to keep. Extract topic.
 - content_idea: A creative idea for social media/creator content. Detect if it applies to one of the user's brands.
@@ -166,7 +166,11 @@ OUTPUT: Return valid JSON matching the schema.`,
     const createdBlocks = [];
 
     for (const segment of result.segments) {
-      const type = segment.category;
+      // `appointment` is a category the LLM reasons in, not a block type —
+      // nau#139 retired the distinct `appointment` type: an appointment is
+      // `actions.item` with `properties.isFixed: true`, same as `action`
+      // and `habit` already collapse onto `actions.item` here.
+      const type = segment.category === 'appointment' ? 'actions.item' : segment.category;
 
       const properties: any = {
         text: segment.text,
@@ -179,6 +183,11 @@ OUTPUT: Return valid JSON matching the schema.`,
       if (segment.category === 'action' && segment.metadata) {
         properties.priority = segment.metadata.priority;
         properties.deadline = segment.metadata.deadline;
+      }
+
+      if (segment.category === 'appointment') {
+        properties.isFixed = true;
+        if (segment.metadata?.deadline) properties.deadline = segment.metadata.deadline;
       }
 
       if (segment.category === 'project') {

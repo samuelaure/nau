@@ -58,7 +58,16 @@ function GroupBySelector() {
     <div ref={ref} className="relative">
       <button
         onClick={() => setIsOpen((o) => !o)}
-        className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+        // `h-7 leading-none`, not just `py-1.5`: this button's text-node
+        // line box measured 32px tall in a real browser despite a computed
+        // `line-height: 16px` — the system font stack includes emoji faces
+        // (Segoe UI Emoji etc.) with far taller native metrics, and some of
+        // that leading survives into the line box regardless of the CSS
+        // line-height. That's what stretched the whole tabs row taller only
+        // on Bandeja (the only tab whose controls render actual text here,
+        // not just icons). A fixed height sidesteps font-metric leading
+        // entirely instead of fighting it with a smaller line-height.
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium leading-none text-gray-500 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
       >
         <Rows3 className="h-3.5 w-3.5" />
         {GROUP_BY_LABELS[groupBy]}

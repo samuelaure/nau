@@ -49,9 +49,12 @@ export function Sidebar() {
 
   return (
     <aside
+      // Stable selector for layout.tsx's inline first-paint script /
+      // globals.css's `sidebar-collapsed` rule — see the comment there.
+      data-app-shell-aside
       className={cn(
         'fixed top-16 left-0 h-[calc(100vh-4rem)] border-r bg-white transition-all duration-200 dark:border-gray-800 dark:bg-gray-900 z-20',
-        isSidebarOpen ? 'w-64' : 'w-20',
+        isSidebarOpen ? 'w-64' : 'w-16',
       )}
     >
       <nav className="flex h-full flex-col p-3">
@@ -59,8 +62,8 @@ export function Sidebar() {
           <Button
             onClick={() => setIsCreateModalOpen(true)}
             className={cn(
-              'flex h-11 w-full items-center gap-3 rounded-full bg-primary px-4 text-primary-foreground shadow-sm hover:bg-primary/90',
-              isSidebarOpen ? 'justify-start' : 'justify-center',
+              'flex h-11 w-full items-center gap-3 rounded-full bg-primary text-primary-foreground shadow-sm hover:bg-primary/90',
+              isSidebarOpen ? 'justify-start px-4' : 'justify-center px-0',
             )}
           >
             <Plus className="h-5 w-5" />

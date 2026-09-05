@@ -242,6 +242,55 @@ describe('AgendaService — meaning on top of Time', () => {
       expect(result.items.map((i) => i.done)).toEqual([true, false]);
     });
 
+    it('exposes completedAt as the real tick instant (event createdAt), not the occurrence\'s planned date', async () => {
+      // The occurrence was planned for Monday but only actually ticked
+      // Wednesday (a habit caught up late) — completedAt must reflect
+      // Wednesday, the real completion moment Actions' completed-items
+      // ordering sorts by, not Monday, which is only occurrenceAt.
+      const block = plannedBlock({ id: 'h', type: 'habit', recurrence: 'FREQ=DAILY' });
+      givenBlocks([block]);
+      inView.mockResolvedValue([occurrenceOf(block, '2026-08-17T08:00:00.000Z')]);
+      eventFindMany.mockResolvedValue([
+        {
+          type: 'occurrence.completed',
+          blockId: 'h',
+          metadata: { occurrenceAt: '2026-08-17T08:00:00.000Z' },
+          createdAt: new Date('2026-08-19T22:00:00.000Z'),
+        },
+      ]);
+
+      const result = await agenda();
+
+      expect(result.items[0]!.completedAt).toBe('2026-08-19T22:00:00.000Z');
+    });
+
+    it('completedAt is null for a pending occurrence, and cleared again once reopened', async () => {
+      const block = plannedBlock({ id: 'h', type: 'habit', recurrence: 'FREQ=DAILY' });
+      givenBlocks([block]);
+      inView.mockResolvedValue([occurrenceOf(block, '2026-08-17T08:00:00.000Z')]);
+      eventFindMany.mockResolvedValue([]);
+
+      const pending = await agenda();
+      expect(pending.items[0]!.completedAt).toBeNull();
+
+      eventFindMany.mockResolvedValue([
+        {
+          type: 'occurrence.completed',
+          blockId: 'h',
+          metadata: { occurrenceAt: '2026-08-17T08:00:00.000Z' },
+          createdAt: new Date('2026-08-17T08:05:00.000Z'),
+        },
+        {
+          type: 'occurrence.reopened',
+          blockId: 'h',
+          metadata: { occurrenceAt: '2026-08-17T08:00:00.000Z' },
+          createdAt: new Date('2026-08-17T09:00:00.000Z'),
+        },
+      ]);
+      const reopened = await agenda();
+      expect(reopened.items[0]!.completedAt).toBeNull();
+    });
+
     it('lets a later reopening undo an earlier completion', async () => {
       const block = plannedBlock({ id: 'h', type: 'habit', recurrence: 'FREQ=DAILY' });
       given([{ block, at: '2026-08-17T08:00:00.000Z' }]);

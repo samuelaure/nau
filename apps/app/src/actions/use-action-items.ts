@@ -42,6 +42,15 @@ export interface ActionItemProperties {
   deadline: string | null
   estimateMinutes: number | null
   /**
+   * An item that only exists *at* its planned moment — what used to be
+   * the distinct `appointment` block type (nau#139, migrated away from —
+   * see substrate.service.ts's legacy-type mapping). Not rescheduled by
+   * carry-over, not moved; if missed, it's missed. Real mechanics (exact
+   * time-of-day planning, exclusion from agenda carry-over) are still
+   * open work, not implied by this flag alone.
+   */
+  isFixed: boolean
+  /**
    * Stamped by the substrate on every kind, not declared by Actions' own
    * schema — survives onto the wire only because the schema is
    * `.passthrough()` (packages/actions/src/schemas.ts). Declared here so
