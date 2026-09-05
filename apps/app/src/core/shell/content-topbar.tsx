@@ -74,7 +74,12 @@ export function ContentTopBar<TTab extends string>({
             </button>
           )
         })}
-        {tabControls && <div className="ml-auto flex items-center gap-2 pb-2">{tabControls}</div>}
+        {/* No `pb-2` here — unlike the tab buttons above, this wrapper has
+            no active-indicator bar living in the space below its content,
+            so that padding was pure extra height whenever any tab (only
+            Bandeja, today) has tabControls: measured live, it stretched the
+            whole row from 28px to 36px. */}
+        {tabControls && <div className="ml-auto flex items-center gap-2">{tabControls}</div>}
       </div>
     </div>
   )
