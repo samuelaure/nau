@@ -57,6 +57,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.toggle('dark', isDarkMode)
   }, [isDarkMode])
 
+  // Same reasoning, and the same bug the `dark` class would have had
+  // without this effect: layout.tsx's inline script adds `sidebar-collapsed`
+  // once, before React ever mounts, purely to get the very first paint
+  // right — but nothing ever removed it again afterwards. Its CSS rule
+  // (`html.sidebar-collapsed [data-app-shell-aside] { width: 64px }`,
+  // globals.css) is two classes plus an attribute, more specific than
+  // Tailwind's single `.w-64`, so it kept winning even after `isSidebarOpen`
+  // flipped to `true` and Sidebar's own className switched to `w-64` — the
+  // text inside re-flowed (that part reads React state directly) but the
+  // aside/main's width and margin stayed stuck at the collapsed values
+  // until a full reload re-ran the inline script and it happened to agree
+  // with the real state again. Toggling the class in lockstep with
+  // isSidebarOpen — mirroring `dark` above exactly — is what actually keeps
+  // the CSS rule inert the instant React takes over.
+  React.useEffect(() => {
+    document.documentElement.classList.toggle('sidebar-collapsed', !isSidebarOpen)
+  }, [isSidebarOpen])
+
   React.useEffect(() => {
     const el = mainRef.current
     if (!el) return
@@ -73,10 +91,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Sidebar />
         <main
           ref={mainRef}
+          // Stable selector for layout.tsx's inline first-paint script /
+          // globals.css's `sidebar-collapsed` rule — see the comment there.
+          data-app-shell-main
           className={cn(
             'flex-1 overflow-y-auto bg-white transition-all duration-300 dark:bg-gray-950',
           )}
-          style={{ marginLeft: isSidebarOpen ? '256px' : '80px' }}
+          style={{ marginLeft: isSidebarOpen ? '256px' : '64px' }}
         >
           {children}
         </main>
