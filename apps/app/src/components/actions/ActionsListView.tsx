@@ -36,6 +36,16 @@ import { BlockEditor } from '@/components/editor/BlockEditor'
 import type { Block } from '@9nau/types'
 
 /**
+ * A child whose parent is not owed today (not in this period's own item
+ * set) draws at root instead — same rule ActionsSection.tsx's `rows` memo
+ * already established, so a block in a day it doesn't belong to never gets
+ * pulled in as someone's orphaned child. `owed` is every blockId in the
+ * current period (`order`, or a filtered view of it) — pass the same set
+ * every caller in this file already has on hand rather than recomputing it.
+ */
+const isRootItem = (item: AgendaItem, owed: ReadonlySet<string>): boolean => !item.parentId || !owed.has(item.parentId)
+
+/**
  * Actions' own list-by-period, built on `ActionRow` — the same underlying
  * data (`useAgenda`) and reorder mechanism (`@dnd-kit/sortable` +
  * `useReorderAgenda`) `AgendaView.tsx` already proved in production, but a
@@ -86,6 +96,28 @@ export function ActionsListView({ date }: { date: Date }) {
 
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(new Set())
   const [openBlockId, setOpenBlockId] = React.useState<string | null>(null)
+  // The blockId "+ Add action" just created, so its row can mount already
+  // in edit mode — see ActionRow's `autoFocusTitle` for why EditableText
+  // only reads this at mount, not on every render. Cleared by that same
+  // row's own mount effect calling `onAutoFocusConsumed` back up (below),
+  // not a timer: a timer fires on the wall clock regardless of whether the
+  // target row has actually appeared yet, and the row it's meant for only
+  // shows up once the create+plan+reorder chain resolves and the resulting
+  // refetch lands — a `setTimeout(…, 0)` tried first cleared this before
+  // that round-trip finished in exactly this scenario. Left uncleared
+  // altogether would re-trigger the same auto-focus if that row's key ever
+  // remounts later (collapsing/expanding an ancestor, for instance),
+  // stealing focus from whatever the user is doing by then — so it still
+  // has to clear, just gated on the real event instead of assumed timing.
+  const [autoFocusBlockId, setAutoFocusBlockId] = React.useState<string | null>(null)
+  // blockId → stable React key, populated only for a row that ever had a
+  // temp id (handleAddAction's optimistic create) — see renderRow's own
+  // comment on `reactKey` for why real, server-assigned blockIds never
+  // need an entry here at all. A ref, not state: writing it must never
+  // itself trigger a render, only the `setOrder` calls around it do, and
+  // both temp and real blockId point at the same key for the row's whole
+  // lifetime, so nothing here goes stale as `order` changes shape later.
+  const clientRowIdsRef = React.useRef<Map<string, string>>(new Map())
 
   const sensors = useSensors(
     // Same threshold AgendaRow uses — small enough a real drag still feels
@@ -113,6 +145,19 @@ export function ActionsListView({ date }: { date: Date }) {
    */
   const [dropTarget, setDropTarget] = React.useState<{ overId: string; band: 'above' | 'below' | 'on' } | null>(null)
   const originalRectsRef = React.useRef<Map<string, DOMRect>>(new Map())
+  // Every blockId a drag currently in progress must refuse as a target —
+  // the dragged item itself, plus every one of its own descendants at any
+  // depth (see `forbiddenTargets`'s own comment on why nesting/reordering
+  // into either is refused, not just the direct nest). Snapshotted once in
+  // onDragStart (descendantsOf reads live `order`, correct as of drag
+  // start; the tree can't restructure mid-drag anyway) and read by both
+  // onDragMove (to withhold any indicator over a forbidden row) and
+  // onDragEnd (never trust the UI alone for a rule this consequential —
+  // see its own comment there).
+  const forbiddenTargetsRef = React.useRef<Set<string>>(new Set())
+
+  /** `"blockId@occurrenceAt"` → `blockId` — the id `useSortable`'s active/over carry vs. the plain id `descendantsOf`/`order` key on. */
+  const blockIdOf = (rowId: string) => rowId.split('@')[0]!
 
   const onDragStart = (event: DragStartEvent) => {
     const rects = new Map<string, DOMRect>()
@@ -121,6 +166,18 @@ export function ActionsListView({ date }: { date: Date }) {
       if (node) rects.set(id, node.getBoundingClientRect())
     }
     originalRectsRef.current = rects
+
+    const draggedBlockId = blockIdOf(String(event.active.id))
+    // A parent can't become a child of its own child at any depth, and — by
+    // the same logic — can't be reordered "into" that subtree either: an
+    // ancestor moving among its own descendants is not a meaningful
+    // position, it's the same cycle wearing "sibling" instead of "child".
+    // Cycle prevention lives here, not just in onDragEnd, precisely so the
+    // indicator itself never lights up over a forbidden row — Samuel's own
+    // framing: refusing silently, with no drop-place indicator at all, IS
+    // the signal that the move isn't allowed, not an error toast after the
+    // fact once the group has already vanished behind a real cycle.
+    forbiddenTargetsRef.current = new Set([draggedBlockId, ...Array.from(descendantsOf(draggedBlockId))])
   }
 
   const bandFor = (pointerCenter: number, rect: DOMRect): 'above' | 'below' | 'on' => {
@@ -132,7 +189,7 @@ export function ActionsListView({ date }: { date: Date }) {
 
   const onDragMove = (event: DragMoveEvent) => {
     const { active, over } = event
-    if (!over || active.id === over.id) {
+    if (!over || active.id === over.id || forbiddenTargetsRef.current.has(blockIdOf(String(over.id)))) {
       setDropTarget(null)
       return
     }
@@ -143,7 +200,24 @@ export function ActionsListView({ date }: { date: Date }) {
       return
     }
     const pointerCenter = draggedRect.top + draggedRect.height / 2
-    setDropTarget({ overId: String(over.id), band: bandFor(pointerCenter, targetRect) })
+    const band = bandFor(pointerCenter, targetRect)
+    // Reordering (above/below) never crosses the completed/pending line —
+    // Samuel: "la función y el indicador visual de sorting... entre grupos
+    // no debería existir." Nesting ("on") is unaffected: a pending action
+    // can be dragged into a completed one and vice versa freely, since
+    // nesting is about the tree, not about either item's completion state.
+    // Same shape as the cycle guard above (withhold the indicator itself,
+    // not just refuse on drop) — silence is what tells the user the move
+    // isn't offered, rather than a drop that visibly clamps somewhere else.
+    if (band !== 'on') {
+      const draggedItem = order.find((o) => o.blockId === blockIdOf(String(active.id)))
+      const targetItem = order.find((o) => o.blockId === blockIdOf(String(over.id)))
+      if (draggedItem && targetItem && draggedItem.done !== targetItem.done) {
+        setDropTarget(null)
+        return
+      }
+    }
+    setDropTarget({ overId: String(over.id), band })
   }
 
   // No live-reorder animation, ever — `sortingStrategy` always returns
@@ -191,6 +265,13 @@ export function ActionsListView({ date }: { date: Date }) {
     const resolvedDropTarget = dropTarget
     setDropTarget(null)
     if (!over || active.id === over.id || !resolvedDropTarget) return
+    // Defense in depth, not the primary guard — onDragMove already
+    // withholds `dropTarget` for a forbidden row, so this should be
+    // unreachable in the normal gesture. Kept anyway: a rule serious
+    // enough to make "a whole group disappeared" (the real incident this
+    // exists for) must not depend solely on `dropTarget` state having been
+    // computed correctly on every intermediate frame.
+    if (forbiddenTargetsRef.current.has(blockIdOf(String(over.id)))) return
     const from = ids.indexOf(String(active.id))
     const to = ids.indexOf(String(over.id))
     if (from < 0 || to < 0) return
@@ -223,6 +304,13 @@ export function ActionsListView({ date }: { date: Date }) {
       return
     }
 
+    // Reordering (above/below) never crosses the completed/pending line —
+    // onDragMove already withholds `dropTarget` for exactly that case (see
+    // its own comment), so by the time a band other than "on" reaches here,
+    // `order[from].done === order[to].done` always holds. Nesting ("on",
+    // handled above) is the one gesture allowed to freely cross that line —
+    // a pending action can be dragged into a completed one and vice versa,
+    // since nesting is about the tree, not either item's completion state.
     const previousOrder = order
     const next = arrayMove(order, from, to)
     setOrder(next)
@@ -238,12 +326,39 @@ export function ActionsListView({ date }: { date: Date }) {
     )
   }
 
-  // Rows to draw as a tree: a child whose parent is not owed today draws at
-  // root — same rule ActionsSection.tsx's `rows` memo already established,
-  // so a block in a day it doesn't belong to never gets pulled in.
-  const { roots, childrenOf } = React.useMemo(() => {
+  /**
+   * Completed siblings first, then pending ones — repeated at every level
+   * (root and every sub-list), each group scoped to its own siblings so a
+   * completed grandchild never bubbles up past its own parent's pending
+   * items. `items` is already `sortOrder`-ordered (it's a filter of `order`,
+   * which the server returns sorted); this only ever partitions that order
+   * into two groups, it never re-sorts within either — that's what makes
+   * 3.1 possible (manual drag-reordering *within* the completed group,
+   * exactly like within pending) instead of the group snapping back to a
+   * fixed order (by completion date, say) on every render, undoing
+   * whatever a drag just did.
+   *
+   * `completedAt` is deliberately NOT the sort key here — see
+   * `moveToEndOfCompletedGroup` above for where it actually gets used
+   * (once, at the moment an item transitions to done, to compute where in
+   * the completed group's sortOrder range it lands by default).
+   *
+   * Presentation-only: this never touches `order`/`sortOrder` or the ids
+   * `onDragEnd` computes `from`/`to` against — those keep reading the flat,
+   * ungrouped `order` array exactly as before, so the reorder mutation
+   * (which rewrites every block's sortOrder from that flat array — see
+   * onDragEnd below) stays correct regardless of how a group is drawn.
+   */
+  const groupByCompletion = (items: AgendaItem[]): AgendaItem[] => {
+    const completed = items.filter((i) => i.done)
+    const pending = items.filter((i) => !i.done)
+    return [...completed, ...pending]
+  }
+
+  // Rows to draw as a tree — see isRootItem's own comment for the root rule.
+  const { roots, childrenOf, descendantsOf } = React.useMemo(() => {
     const owed = new Set(order.map((o) => o.blockId))
-    const rootItems = order.filter((o) => !o.parentId || !owed.has(o.parentId))
+    const rootItems = order.filter((o) => isRootItem(o, owed))
     const byParent = new Map<string, AgendaItem[]>()
     for (const item of order) {
       if (!item.parentId) continue
@@ -251,7 +366,28 @@ export function ActionsListView({ date }: { date: Date }) {
       siblings.push(item)
       byParent.set(item.parentId, siblings)
     }
-    return { roots: rootItems, childrenOf: (blockId: string) => byParent.get(blockId) ?? [] }
+    // Every blockId nested under `blockId`, at any depth — the set a drop
+    // onto (or a reorder past) must reject to keep nesting a DAG. Walks
+    // `byParent` (the flat, ungrouped map — completion grouping is
+    // presentation-only and irrelevant to what's structurally a descendant)
+    // rather than recursing through `childrenOf` below, which would
+    // needlessly re-sort every level just to collect ids.
+    const descendantsOf = (blockId: string): Set<string> => {
+      const result = new Set<string>()
+      const stack = [...(byParent.get(blockId) ?? [])]
+      while (stack.length > 0) {
+        const next = stack.pop()!
+        if (result.has(next.blockId)) continue // guards against a pre-existing cycle in stored data
+        result.add(next.blockId)
+        stack.push(...(byParent.get(next.blockId) ?? []))
+      }
+      return result
+    }
+    return {
+      roots: groupByCompletion(rootItems),
+      childrenOf: (blockId: string) => groupByCompletion(byParent.get(blockId) ?? []),
+      descendantsOf,
+    }
   }, [order])
 
   const moveToScale = (blockId: string, scale: 'day' | 'week', daysAhead: number) => {
@@ -286,15 +422,67 @@ export function ActionsListView({ date }: { date: Date }) {
     }
   }, [openBlockId, actionItemsById])
 
+  /**
+   * Where a just-completed item's sortOrder goes by default: last among its
+   * own siblings' completed items, immediately before the first pending
+   * one — "en el punto medio... sobre las acciones aún no completadas."
+   * Only fires on the pending→done transition (see onToggleComplete below);
+   * un-completing an item is left alone, since falling back into the
+   * pending group at whatever position its sortOrder already holds is
+   * exactly where it should land — there's no "last pending" rule to
+   * enforce the way there is for completing.
+   *
+   * Siblings, not the whole flat `order`: sortOrder is a single global
+   * space across the period (agenda.service.ts sorts by it before
+   * anything else), but each parent's children are filtered out of that
+   * space independently of what a sibling *elsewhere* in the list is doing
+   * — moving this item's sortOrder to sit among only ITS OWN siblings'
+   * range is what keeps the completed/pending split correct without
+   * touching any other subtree's order.
+   */
+  const moveToEndOfCompletedGroup = (justCompletedBlockId: string, parentId: string | null) => {
+    const owed = new Set(order.map((o) => o.blockId))
+    const siblings =
+      parentId && owed.has(parentId) ? order.filter((o) => o.parentId === parentId) : order.filter((o) => isRootItem(o, owed))
+    const completed = siblings.filter((s) => s.blockId !== justCompletedBlockId && s.done)
+    const pending = siblings.filter((s) => s.blockId !== justCompletedBlockId && !s.done)
+    const blockIds = [...completed.map((s) => s.blockId), justCompletedBlockId, ...pending.map((s) => s.blockId)]
+    reorder.mutate(
+      { blockIds, workspaceId: activeWorkspaceId ?? undefined },
+      { onError: () => notify({ tone: 'error', message: 'No se pudo reordenar entre completadas.' }) },
+    )
+  }
+
   const renderRow = (item: AgendaItem, level: number): React.ReactNode => {
     const children = childrenOf(item.blockId)
     const isExpanded = expandedIds.has(item.blockId)
     const rowId = `${item.blockId}@${item.occurrenceAt}`
+    // React's own identity for this element deliberately does not always
+    // equal `rowId` (below, still used for useSortable/dnd-kit and
+    // dropTarget — nothing there needs to survive a blockId swap). Optimistic
+    // creation (handleAddAction) briefly has a row whose `blockId` changes
+    // once, from a client-generated temp id to the real one the server
+    // returns. `occurrenceAt` alone can't stand in for identity either —
+    // several real actions can share one anchor exactly (all-day items
+    // planned at the same `T00:00:00`, "+ Add action" itself among them —
+    // see handleAddAction), so it collides across *different* rows, not
+    // just within the one being reconciled. `clientRowIdsRef` (below) maps
+    // each row a temp id ever existed under to one fixed key that
+    // `handleAddAction` keeps using across the swap; every other row (the
+    // overwhelming majority, never touched by this map) falls back to its
+    // own stable `rowId` — real blockIds never change, so there is nothing
+    // to preserve identity across for them. This is the standard shape for
+    // optimistic-id reconciliation (React Query, Relay, etc.): the identity
+    // a UI framework tracks a component by must be a stable client-side
+    // value, never the server id being reconciled underneath it.
+    const reactKey = clientRowIdsRef.current.get(item.blockId) ?? rowId
     return (
-      <React.Fragment key={rowId}>
+      <React.Fragment key={reactKey}>
         <ActionRow
           item={item}
           level={level}
+          autoFocusTitle={item.blockId === autoFocusBlockId}
+          onAutoFocusConsumed={() => setAutoFocusBlockId(null)}
           hasChildren={children.length > 0}
           childCount={children.length}
           childrenExpanded={isExpanded}
@@ -310,7 +498,15 @@ export function ActionsListView({ date }: { date: Date }) {
           onToggleComplete={(done) =>
             setCompletion.mutate(
               { blockId: item.blockId, occurrenceAt: item.occurrenceAt, done },
-              { onError: () => notify({ tone: 'error', message: 'No se pudo actualizar.' }) },
+              {
+                onError: () => notify({ tone: 'error', message: 'No se pudo actualizar.' }),
+                // Only on the pending→done transition — see
+                // moveToEndOfCompletedGroup's own comment for why
+                // un-completing needs no equivalent move.
+                onSuccess: () => {
+                  if (done) moveToEndOfCompletedGroup(item.blockId, item.parentId)
+                },
+              },
             )
           }
           onCancel={() =>
@@ -355,10 +551,81 @@ export function ActionsListView({ date }: { date: Date }) {
   }
 
   const handleAddAction = async () => {
+    // Optimistic: the row appears — focused, editable — the instant this
+    // fires, not once create+plan+reorder round-trip the network. Samuel's
+    // report: without this, clicking "+ Add action" visibly waited on the
+    // server before the new row showed up at all. A temp id (never sent
+    // anywhere) stands in until the real one comes back; `order` already
+    // supports optimistic local edits — the drag handler does the same
+    // thing (`setOrder` immediately, roll back `previousOrder` on error).
+    const tempId = `temp-${Math.random().toString(36).slice(2)}`
+    // The stable React key this row keeps for its whole life, through the
+    // temp-id → real-id swap below — see renderRow's own comment on
+    // `reactKey` for why neither blockId (changes once) nor occurrenceAt
+    // (can collide with an unrelated row planned at the same anchor) can
+    // serve this purpose alone.
+    clientRowIdsRef.current.set(tempId, tempId)
+    const now = new Date().toISOString()
+    const optimisticItem: AgendaItem = {
+      blockId: tempId,
+      type: 'actions.item',
+      title: '',
+      occurrenceAt: now,
+      effectiveAt: now,
+      moved: false,
+      shownAt: now,
+      day: dateKey,
+      spansPeriod: false,
+      recurring: false,
+      isHabit: false,
+      projected: false,
+      done: false,
+      completedAt: null,
+      sortOrder: Math.max(0, ...order.map((i) => i.sortOrder)) + 1,
+      estimateMinutes: null,
+      priority: null,
+      parentId: null,
+      carriedFrom: null,
+      carriedPeriods: 0,
+      rescheduledCount: 0,
+      overdue: 0,
+    }
+    const previousOrder = order
+    setOrder((prev) => [...prev, optimisticItem])
+    // Mounts the new row already in edit mode, focused — the standard
+    // "click to add, type immediately" flow (Notion/Linear/Todoist).
+    setAutoFocusBlockId(tempId)
+
     try {
       const created = await createActionItem.mutateAsync({ text: '', workspaceId: activeWorkspaceId ?? undefined })
       await upsertPlanning.mutateAsync({ blockId: created.id, scale: 'day', anchor: `${dateKey}T00:00:00`, recurrence: null })
+      // A freshly-created item has no `sortOrder` of its own, and the
+      // server defaults a missing one to 0 (agenda.service.ts) — sorting
+      // it before every existing row, at the top of the list, instead of
+      // where "+ Add action" actually sits: the bottom. Same
+      // reorder-by-writing-every-sortOrder mechanism the drag handler
+      // already uses, just appending the new id to the current root order
+      // instead of moving an existing one.
+      await reorder.mutateAsync({
+        blockIds: [...roots.map((r) => r.blockId), created.id],
+        workspaceId: activeWorkspaceId ?? undefined,
+      })
+      // Swap the temp id for the real one in place, rather than waiting on
+      // the invalidate-triggered refetch — that keeps the row (and its
+      // still-focused, mid-edit textarea, if the user already started
+      // typing before the network resolved) from unmounting and
+      // remounting the moment the real data lands. The stable key set
+      // above now resolves under the real blockId too, so renderRow's
+      // React identity for this row doesn't move even though `blockId`
+      // just did.
+      clientRowIdsRef.current.set(created.id, clientRowIdsRef.current.get(tempId)!)
+      clientRowIdsRef.current.delete(tempId)
+      setOrder((prev) => prev.map((i) => (i.blockId === tempId ? { ...i, blockId: created.id } : i)))
+      setAutoFocusBlockId((current) => (current === tempId ? created.id : current))
     } catch {
+      clientRowIdsRef.current.delete(tempId)
+      setOrder(previousOrder)
+      setAutoFocusBlockId((current) => (current === tempId ? null : current))
       notify({ tone: 'error', message: 'No se pudo crear la acción.' })
     }
   }

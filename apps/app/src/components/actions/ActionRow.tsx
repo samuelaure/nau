@@ -11,11 +11,6 @@ import type { AgendaItem } from '@/hooks/use-agenda-api'
 /** ~macOS/Notion/Linear's long-press threshold for "hold to reveal options" — not tunable per-instance; one feel across the app. */
 const LONG_PRESS_MS = 500
 
-export interface ActionRowMoveTarget {
-  label: string
-  onSelect: () => void
-}
-
 /**
  * One row in Actions' own list — not `AgendaRow` (agenda-view's occurrence
  * row: hour, habit glyph, no sub-action tree) and not `EditableItem`
@@ -54,6 +49,8 @@ export function ActionRow({
   onAssign,
   level = 0,
   dropIndicator = null,
+  autoFocusTitle = false,
+  onAutoFocusConsumed,
 }: {
   item: AgendaItem
   hasChildren: boolean
@@ -80,6 +77,23 @@ export function ActionRow({
    * item's parent). `null` means nothing is being dragged over this row.
    */
   dropIndicator?: 'above' | 'below' | 'on' | null
+  /**
+   * True for exactly one render — the row `ActionsListView`'s "+ Add
+   * action" just created — so its title mounts already editable, focused,
+   * ready to type. Standard "click to add, type immediately" flow (Notion,
+   * Linear, Todoist): without this, a newly-created row required moving
+   * the cursor, clicking the title, and deleting the "Sin título"
+   * placeholder text before the new action's name could be typed at all.
+   */
+  autoFocusTitle?: boolean
+  /**
+   * Fired once, right after this row actually mounts with `autoFocusTitle`
+   * true — how `ActionsListView` knows to stop passing it, without relying
+   * on a timer that has no idea when (or whether) this row's create+plan+
+   * reorder round-trip actually finished and this row appeared. See its
+   * own comment on `autoFocusBlockId` for why a timer measured wrong here.
+   */
+  onAutoFocusConsumed?: () => void
 }) {
   const id = `${item.blockId}@${item.occurrenceAt}`
   // No `disabled` here based on `dropIndicator` — a first attempt tried
@@ -92,6 +106,16 @@ export function ActionRow({
   // live-reorder transform to fight with drag-into-nest in the first place;
   // `dropIndicator` is the only feedback during the gesture.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+
+  // Reports back to ActionsListView the moment this row actually mounts
+  // with autoFocusTitle — see onAutoFocusConsumed's own comment for why
+  // this is the correct signal instead of a timer. `[]` deps: only the
+  // initial mount matters, matching EditableText's own `startInEditMode`,
+  // which likewise only reads its prop once at mount.
+  React.useEffect(() => {
+    if (autoFocusTitle) onAutoFocusConsumed?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const [isMenuOpen, setIsMenuOpen] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
@@ -147,7 +171,12 @@ export function ActionRow({
       // original (pre-drag, unshifted) rect — see the comment on
       // `originalRectsRef` there for why the snapshot matters.
       data-action-row-id={id}
-      style={{ transform: CSS.Transform.toString(transform), transition, marginLeft: level > 0 ? '1.5rem' : 0 }}
+      // `level * 1.5rem`, not a flat 1.5rem for "any nested level" — the
+      // flat version made every level past the first look like a direct
+      // child of the same root: level 2 and level 3 both sat 1.5rem from
+      // the margin, so a grandchild read as just another child of the
+      // grandparent. Scaling by `level` is what actually draws the tree.
+      style={{ transform: CSS.Transform.toString(transform), transition, marginLeft: `${level * 1.5}rem` }}
       className={cn(
         'group relative flex items-center gap-2 rounded-lg px-2 py-1.5',
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
@@ -268,6 +297,7 @@ export function ActionRow({
           singleLine
           label="el título"
           padding="px-1 py-0"
+          startInEditMode={autoFocusTitle}
           className={cn(
             'border-transparent bg-transparent text-sm text-gray-800 hover:bg-gray-100/70 dark:text-gray-200 dark:hover:bg-gray-700/40',
             item.done && 'text-gray-400 line-through dark:text-gray-500',

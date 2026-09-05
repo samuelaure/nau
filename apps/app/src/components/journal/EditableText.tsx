@@ -28,11 +28,26 @@ export function EditableText({
   rows = 3,
   label,
   singleLine = false,
+  startInEditMode = false,
 }: {
   value: string
   onSave: (next: string) => void
   placeholder?: string
   className?: string
+  /**
+   * Mounts already in edit mode, focused, cursor ready — no click needed.
+   * Use case: Actions' "+ Add action" (`ActionsListView.tsx` via
+   * `ActionRow`'s own `autoFocusTitle`) creates a blank row and wants the
+   * standard "click to add, type immediately" flow every mainstream list
+   * (Notion, Linear, Todoist) uses. Only read once, at mount (`useState`'s
+   * initializer) — later prop changes don't reopen edit mode, so a caller
+   * that keeps passing `true` past the first render doesn't re-focus and
+   * fight whatever the user does next. `ActionRow` is the caller that
+   * actually needs to know when this row's initial focus has been
+   * consumed, and does so via its own `onAutoFocusConsumed`, not through
+   * this prop.
+   */
+  startInEditMode?: boolean
   /**
    * Padding utility classes, applied identically to both the display div
    * and the textarea — a dedicated prop rather than folded into
@@ -50,7 +65,7 @@ export function EditableText({
   label?: string
   singleLine?: boolean
 }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startInEditMode)
   const [draft, setDraft] = useState(value)
   const ref = useRef<HTMLTextAreaElement>(null)
 

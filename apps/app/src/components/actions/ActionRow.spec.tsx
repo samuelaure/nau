@@ -27,6 +27,7 @@ const makeItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   isHabit: false,
   projected: false,
   done: false,
+  completedAt: null,
   sortOrder: 1,
   estimateMinutes: null,
   priority: null,
@@ -397,6 +398,43 @@ describe('ActionRow', () => {
       { wrapper },
     )
     expect(screen.getByTitle(/Asignar a/)).toBeDisabled()
+  })
+
+  describe('level (nesting depth indent)', () => {
+    const renderAtLevel = (level: number) =>
+      render(
+        <ActionRow
+          item={makeItem()}
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onOpenInBlockEditor={noop}
+          level={level}
+        />,
+        { wrapper },
+      )
+
+    // Regression: a flat `level > 0 ? '1.5rem' : 0` made every nested depth
+    // past the first look identical — a grandchild (level 2) sat at the
+    // same 1.5rem as a direct child (level 1), reading as just another
+    // child of the grandparent instead of nested one level deeper. Each
+    // level must add its own increment.
+    it.each([
+      [0, '0rem'],
+      [1, '1.5rem'],
+      [2, '3rem'],
+      [3, '4.5rem'],
+    ])('level %i gets marginLeft %s — distinct from every other level', (level, expected) => {
+      const { container } = renderAtLevel(level)
+      const root = container.firstElementChild as HTMLElement
+      expect(root.style.marginLeft).toBe(expected)
+    })
   })
 
   it('a done item renders the checkmark filled and the title struck through', () => {
