@@ -73,6 +73,25 @@ describe('EditableText', () => {
     expect(screen.getByText('changed elsewhere')).toBeInTheDocument()
   })
 
+  // Reproduces the "jump" reported after ActionRow shipped: ActionRow
+  // passed its own px-1 py-0 via `className`, which landed with different
+  // resolved padding on the display div than on the textarea (Tailwind
+  // resolves two classes touching the same property by where the compiled
+  // stylesheet places the rule, not by string order — "className override"
+  // was never reliable for this). `padding` is the one prop both states
+  // read, so they can never drift again.
+  it('applies the same padding class to both the display div and the edit textarea', () => {
+    const { container, rerender } = render(<EditableText value="hello" onSave={jest.fn()} padding="px-1 py-0" />)
+    const displayEl = container.firstElementChild as HTMLElement
+    expect(displayEl.className).toContain('px-1')
+    expect(displayEl.className).toContain('py-0')
+
+    fireEvent.click(screen.getByText('hello'))
+    const field = screen.getByDisplayValue('hello')
+    expect(field.className).toContain('px-1')
+    expect(field.className).toContain('py-0')
+  })
+
   it('does not flash the old value after committing — shows the just-saved text immediately, before onSave resolves', () => {
     // Reproduces the bug reported after ActionRow shipped: committing left
     // edit mode and, for an instant, displayed `value` (the stale prop,
