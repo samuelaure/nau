@@ -1,0 +1,200 @@
+'use client'
+
+import * as React from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { cn } from '@9nau/ui/lib/utils'
+import { usePeriodAt } from '@/core/periods/use-periods'
+import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
+import { stepDate } from '@/core/periods/scroll-window'
+import type { ScaleId } from '@nau/time'
+import { subGranularity } from '@/actions/periods'
+import { ActionsListView } from './ActionsListView'
+
+/**
+ * One period, collapsible, holding whatever this period owns.
+ *
+ * Rebuilt from the legacy `dashboard/PeriodBlock.tsx` (quarantined, still
+ * serving the old "ActionsSection" tab) — same interaction shape (open/
+ * closed per block, one level of sub-periods in place, a separate
+ * drill-down that switches the whole stream's scale instead of nesting
+ * further), but scoped to Actions only. Samuel's direction (2026-09-06):
+ * build each tab against its own item type first — Journal, References and
+ * the combined "what is owed / what was lived / what was captured" view
+ * from the legacy component are deferred until each of those has its own
+ * finished list component to slot in here, the same way Actions' did.
+ *
+ * Not in `core/` yet, on purpose: `core/` never names a domain module
+ * (boundaries.spec.ts), and this file names Actions' own `ActionsListView`
+ * directly. Promoting it to a genuinely shared `core/period-view/` is
+ * mechanical once Journal/References exist — swap the hardcoded child for
+ * a `renderContent` slot — but doing that now, with only one real
+ * consumer, would be designing an abstraction against a guess.
+ */
+export function PeriodBlock({
+  anchor,
+  scale,
+  onDrillDown,
+}: {
+  anchor: Date
+  scale: ScaleId
+  /** Switches the whole stream to this period's own scale — the legacy
+   * component's drill-down, not further in-place nesting. See its own
+   * comment on why: "toggles inside toggles inside a scroll stop being
+   * readable at about the third." */
+  onDrillDown?: (anchor: Date, scale: ScaleId) => void
+}) {
+  const workspaceId = useActiveWorkspaceId()
+  const { data } = usePeriodAt({
+    scale,
+    at: anchor.toISOString(),
+    workspaceId: workspaceId ?? null,
+  })
+  const period = data?.period ?? null
+  const current = period ? isWithin(period.from, period.to, new Date()) : false
+
+  // NOT `useState(current)` — tried first, and wrong. `usePeriodAt` resolves
+  // asynchronously, so the very first render (before any network response)
+  // always has `period === null` and therefore `current === false`;
+  // `useState`'s initializer only ever runs once, on that first render, so
+  // "today"'s block latched permanently closed the moment the real period
+  // arrived a tick later and `current` flipped to `true` — confirmed live
+  // (Playwright): today's block rendered collapsed on first paint, same as
+  // every other day, with no visual distinction beyond its own highlight
+  // ring. This effect corrects `isOpen` once, the first time `current`
+  // actually becomes known-true, and never fights a later manual toggle:
+  // it only fires again if `current` itself changes value (a day rolling
+  // over at midnight while the block stays mounted, say), not on every
+  // render.
+  const [isOpen, setIsOpen] = React.useState(false)
+  const [showSubPeriods, setShowSubPeriods] = React.useState(false)
+  const openedForCurrent = React.useRef(false)
+  React.useEffect(() => {
+    if (current && !openedForCurrent.current) {
+      openedForCurrent.current = true
+      setIsOpen(true)
+    }
+  }, [current])
+
+  // A period not yet resolved (still loading, or Time genuinely has none —
+  // e.g. an anchor with no period at this scale/system) renders nothing
+  // rather than a skeleton for a block whose header we can't label yet.
+  // `usePeriodAt`'s own query key already scopes the loading state per
+  // anchor, so this only ever blanks the one block still resolving.
+  if (!period) return null
+
+  const sub = subGranularity(scale)
+
+  return (
+    <div>
+      <div
+        className={cn(
+          'flex w-full items-center gap-2 rounded-md transition-colors',
+          current
+            ? 'bg-emerald-50 ring-1 ring-emerald-300 dark:bg-emerald-900/20 dark:ring-emerald-700'
+            : 'bg-gray-100 dark:bg-gray-800',
+        )}
+      >
+        <button onClick={() => setIsOpen((v) => !v)} className="flex flex-1 items-center gap-2 p-2 text-left">
+          <ChevronDown
+            className={cn('h-5 w-5 shrink-0 text-gray-500 transition-transform', isOpen ? 'rotate-180' : '-rotate-90')}
+          />
+          <span
+            className={cn(
+              'text-sm font-bold capitalize',
+              current ? 'text-emerald-800 dark:text-emerald-200' : 'text-gray-600 dark:text-gray-300',
+            )}
+          >
+            {period.title ? `${period.name} · ${period.title}` : period.name}
+          </span>
+        </button>
+
+        {onDrillDown && sub && (
+          <button
+            onClick={() => onDrillDown(anchor, sub)}
+            title={`Ver por ${sub === 'day' ? 'días' : sub}`}
+            className="mr-2 rounded-md p-1 text-gray-400 transition-colors hover:bg-white/60 hover:text-gray-700 dark:hover:bg-gray-700"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {isOpen && (
+        <div className="ml-2 border-l-2 pl-4 pt-4">
+          <ActionsListView anchor={anchor} scale={scale} />
+
+          {/* One level in place — see the file comment for why going
+              deeper switches the stream's scale (onDrillDown) instead of
+              nesting further sub-period toggles here. */}
+          {sub && (
+            <div className="mt-4">
+              <button
+                onClick={() => setShowSubPeriods((v) => !v)}
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
+              >
+                {showSubPeriods ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                {sub === 'day' ? 'Días' : sub === 'month' ? 'Meses' : sub}
+              </button>
+              {showSubPeriods && (
+                <div className="mt-2 space-y-3 pl-2">
+                  <SubPeriods parentFrom={period.from} parentTo={period.to} scale={sub} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Whether `now` falls inside a period's own resolved span. `to: null` (an open-ended period) is always current from its `from` onward. */
+function isWithin(from: string, to: string | null, now: Date): boolean {
+  const start = new Date(from)
+  if (now < start) return false
+  return to === null || now <= new Date(to)
+}
+
+/**
+ * The one level of sub-periods a parent block can show in place.
+ *
+ * Walks the parent's own resolved span at the child scale, using the same
+ * client-side stepping `scroll-window.ts` already provides — no separate
+ * "list periods in a range" request; each `PeriodBlock` below still
+ * resolves its own period from the server (`usePeriodAt`), same as any
+ * other block in the stream. Kept intentionally dumb about how many
+ * sub-periods that produces: a Gregorian week inside a month is at most 5,
+ * a day inside a month at most 31 — both cheap to resolve individually at
+ * today's scale, revisit if a future scale makes that untrue.
+ */
+function SubPeriods({
+  parentFrom,
+  parentTo,
+  scale,
+}: {
+  parentFrom: string
+  parentTo: string | null
+  scale: ScaleId
+}) {
+  const anchors = React.useMemo(() => {
+    if (!parentTo) return [new Date(parentFrom)]
+    const out: Date[] = []
+    let cursor = new Date(parentFrom)
+    const end = new Date(parentTo)
+    let guard = 0
+    while (cursor < end && guard < 64) {
+      out.push(new Date(cursor))
+      cursor = stepDate(cursor, scale, 1)
+      guard += 1
+    }
+    return out
+  }, [parentFrom, parentTo, scale])
+
+  return (
+    <>
+      {anchors.map((a) => (
+        <PeriodBlock key={a.toISOString()} anchor={a} scale={scale} />
+      ))}
+    </>
+  )
+}

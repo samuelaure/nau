@@ -1,6 +1,6 @@
-import { gregorian, type ScaleId } from '@nau/time'
+import type { ScaleId } from '@nau/time'
 import type { ResolvedPeriod } from '@/core/periods/use-periods'
-import { anchorRun, childScale, stepDate } from '@/core/periods/scroll-window'
+import { anchorRun, stepDate } from '@/core/periods/scroll-window'
 
 /**
  * Actions' own vocabulary for "what size are the periods in this list".
@@ -57,16 +57,41 @@ export function toKey(date: Date): string {
 }
 
 /**
- * The scale one level down, for expanding a period in place.
+ * The finer scale to expand a period into, for showing sub-periods in place
+ * (`PeriodBlock`'s "Días"/"Meses" toggle).
  *
- * Delegates to `childScale`, which reads a scale's declared `parent` from
- * `@nau/time` rather than assuming Gregorian's total order. A week correctly
- * has no child — it crosses month boundaries and nests in nothing — and this
- * is where that already-correct answer reaches Actions' components, rather
- * than Actions keeping its own copy of `SUB_GRANULARITY`.
+ * NOT `childScale(gregorian.scales, granularity)` — tried first, and wrong.
+ * `Scale.parent` in `@nau/time`'s contract only points *upward*
+ * (`month.parent === 'quarter'`), deliberately: the core's own doc comment
+ * says a clean two-way hierarchy would break on the first system that
+ * doesn't nest cleanly (a Gregorian week already doesn't — it crosses month
+ * boundaries and has no parent at all). `childScale('month')` therefore
+ * correctly returns `null` by walking that same field looking for a
+ * *reverse* match — there is no scale whose declared parent is `'month'`,
+ * because nothing between day and month declares a `parent` at all. This
+ * was silently wrong in the pre-nau#64 legacy `PeriodBlock.tsx`, which used
+ * this exact call and never surfaced "Días" for a month block — nobody
+ * seems to have exercised that path since, so it was reintroduced now,
+ * from PeriodBlock.spec.tsx's own coverage of the toggle.
+ *
+ * The direction this function actually needs — which finer scale a person
+ * expands *into* — is a presentation decision, not a fact `@nau/time` ever
+ * claimed to know: per the module's own naming table, "Agenda... is a view,
+ * and views belong to the module that consumes them." So it is a small,
+ * explicit, Gregorian-only table here, not a second field on the shared
+ * `Scale` contract. A system whose scales don't nest into a total order —
+ * naŭ's own "fin de mes" is an explicit example the Time blueprint gives —
+ * would need its own such table when it grows a period view; nothing here
+ * assumes every system has one.
  */
+const GREGORIAN_DRILL_DOWN: Partial<Record<Granularity, Granularity>> = {
+  year: 'quarter',
+  quarter: 'month',
+  month: 'day',
+}
+
 export function subGranularity(granularity: Granularity): Granularity | null {
-  return childScale(gregorian.scales, granularity)
+  return GREGORIAN_DRILL_DOWN[granularity] ?? null
 }
 
 /**

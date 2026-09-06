@@ -12,7 +12,7 @@ import { useTrayContents, ROOT_TRAY_ID } from '@/gtd/use-gtd'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
-import { ActionsListView } from '@/components/actions/ActionsListView'
+import { ActionsPeriodStream } from '@/components/actions/ActionsPeriodStream'
 import { ContentTopBar, type ContentTabDef } from '@/core/shell/content-topbar'
 import { Breadcrumb } from '@/core/shell/breadcrumb'
 // TEMPORARY — the chatarrería (see content-topbar.tsx). Two parallel
@@ -255,10 +255,14 @@ export default function HomePage() {
           </div>
         ) : activeTab === 'acciones' ? (
           // ActionRow/ActionsListView, built 2026-09-04 per the layout spec
-          // in tmp/flows/IMPLEMENTATION-PLAN.md §4. Does not touch Dashboard/
-          // ActionsSection/EditableItem (still serving the quarantined
-          // "ActionsSection" tab above, until nau#146 consolidates them).
-          <ActionsListView anchor={new Date()} />
+          // in tmp/flows/IMPLEMENTATION-PLAN.md §4; ActionsPeriodStream/
+          // PeriodBlock (2026-09-06) is the jerárquico-expandible period-view
+          // container around it — one collapsible PeriodBlock per visible
+          // day/week/etc., each holding one ActionsListView. Does not touch
+          // Dashboard/ActionsSection/EditableItem (still serving the
+          // quarantined "ActionsSection" tab above, until nau#146
+          // consolidates them).
+          <ActionsPeriodStream />
         ) : activeTab !== 'bandeja' ? (
           // Overview/Journal/References/Ideas are intentionally empty for
           // now. JournalView/SearchView/ProjectsView still exist, just not
