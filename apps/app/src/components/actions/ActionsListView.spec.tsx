@@ -167,7 +167,7 @@ describe('ActionsListView', () => {
   afterEach(() => jest.clearAllMocks())
 
   it('renders the action row from agenda data', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Buy milk')).toBeInTheDocument()
   })
 
@@ -186,25 +186,25 @@ describe('ActionsListView', () => {
       isLoading: false,
       isError: false,
     })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Meditate')).toBeInTheDocument()
     expect(screen.getByText('File taxes')).toBeInTheDocument()
   })
 
   it('shows a loading state', () => {
     useAgendaMock.mockReturnValue({ data: undefined, isLoading: true, isError: false })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Cargando…')).toBeInTheDocument()
   })
 
   it('shows an error state', () => {
     useAgendaMock.mockReturnValue({ data: undefined, isLoading: false, isError: true })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText(/No se pudo cargar/)).toBeInTheDocument()
   })
 
   it('toggling complete calls useSetCompletion, notifies on failure', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
     fireEvent.mouseDown(checkbox)
     fireEvent.mouseUp(checkbox)
@@ -219,7 +219,7 @@ describe('ActionsListView', () => {
   })
 
   it('editing the title calls useUpdateActionItem with the new text', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Buy milk'))
     const field = screen.getByDisplayValue('Buy milk')
     fireEvent.change(field, { target: { value: 'Buy oat milk' } })
@@ -232,7 +232,7 @@ describe('ActionsListView', () => {
 
   it('Cancelar (from the long-press dropdown) sets status: cancelled', () => {
     jest.useFakeTimers()
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
     fireEvent.mouseDown(checkbox)
     act(() => {
@@ -248,7 +248,7 @@ describe('ActionsListView', () => {
 
   it('Mover a mañana calls useUpsertPlanning with scale: day', () => {
     jest.useFakeTimers()
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
     fireEvent.mouseDown(checkbox)
     act(() => {
@@ -264,7 +264,7 @@ describe('ActionsListView', () => {
 
   it('Mover a esta semana calls useUpsertPlanning with scale: week', () => {
     jest.useFakeTimers()
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
     fireEvent.mouseDown(checkbox)
     act(() => {
@@ -279,7 +279,7 @@ describe('ActionsListView', () => {
   })
 
   it('"Add action" creates an item and plans it for the viewed day', async () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
     expect(createActionItemMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ text: '', workspaceId: 'ws-1' }))
@@ -294,7 +294,7 @@ describe('ActionsListView', () => {
     createActionItemMutateAsync.mockReturnValue(new Promise((resolve) => { resolveCreate = resolve }))
     useAgendaMock.mockReturnValue({ data: makeAgenda([]), isLoading: false, isError: false })
 
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
 
     // Still pending — the row must already be visible and editable.
@@ -314,7 +314,7 @@ describe('ActionsListView', () => {
     createActionItemMutateAsync.mockRejectedValue(new Error('network down'))
     useAgendaMock.mockReturnValue({ data: makeAgenda([]), isLoading: false, isError: false })
 
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
 
@@ -336,7 +336,7 @@ describe('ActionsListView', () => {
       isLoading: false,
       isError: false,
     })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
     expect(reorderMutateAsync).toHaveBeenCalledWith(
@@ -349,7 +349,7 @@ describe('ActionsListView', () => {
     // Before this fix, a newly-created row required moving the cursor,
     // clicking the title, and deleting the "Sin título" placeholder first.
     useAgendaMock.mockReturnValue({ data: makeAgenda([makeAgendaItem()]), isLoading: false, isError: false })
-    const { rerender } = render(<ActionsListView date={new Date('2026-01-01')} />)
+    const { rerender } = render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
 
@@ -389,7 +389,7 @@ describe('ActionsListView', () => {
         },
       ],
     })
-    rerender(<ActionsListView date={new Date('2026-01-01')} />)
+    rerender(<ActionsListView anchor={new Date('2026-01-01')} />)
 
     // Editable title renders as a <textarea> only while in edit mode — its
     // presence here (with no click on the row first) is the actual proof
@@ -401,19 +401,19 @@ describe('ActionsListView', () => {
   // The row used to show a literal "+" character next to the Plus icon —
   // a doubled plus sign. The icon alone carries that meaning.
   it('does not render a literal "+" character next to the Plus icon', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.queryByText('+ Add action')).not.toBeInTheDocument()
     expect(screen.getByText('Add action')).toBeInTheDocument()
   })
 
   it('opens BlockEditor with the real block data on the arrow/open action, not empty properties', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByTitle('Abrir'))
     expect(screen.getByText('fire-update')).toBeInTheDocument()
   })
 
   it('BlockEditor onUpdate maps to useUpdateActionItem and notifies on failure', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByTitle('Abrir'))
     fireEvent.click(screen.getByText('fire-update'))
     expect(updateActionItemMutate).toHaveBeenCalledWith(
@@ -423,7 +423,7 @@ describe('ActionsListView', () => {
   })
 
   it('BlockEditor onDelete calls useDeleteActionItem and closes the modal', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByTitle('Abrir'))
     fireEvent.click(screen.getByText('fire-delete'))
     expect(deleteActionItemMutate).toHaveBeenCalledWith('action-1', expect.anything())
@@ -439,7 +439,7 @@ describe('ActionsListView', () => {
       isLoading: false,
       isError: false,
     })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Project')).toBeInTheDocument()
     expect(screen.queryByText('Sub-task')).not.toBeInTheDocument()
 
@@ -487,7 +487,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       expect(orderOf()).toEqual([
         'done-old@2026-01-01T00:00:01.000Z',
@@ -519,7 +519,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       fireEvent.click(screen.getByLabelText('Expandir sub-acciones'))
 
       // The completed child sorts above its pending sibling, but both stay
@@ -537,7 +537,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       expect(screen.getByText('Buy milk')).toBeInTheDocument()
     })
 
@@ -555,7 +555,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       const checkbox = screen.getAllByRole('checkbox', { name: 'Marcar como completada' })[0]! // pending-1
       fireEvent.mouseDown(checkbox)
@@ -576,7 +576,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       const checkbox = screen.getByRole('checkbox', { name: 'Marcada como completada' })
       fireEvent.mouseDown(checkbox)
@@ -604,7 +604,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       // Every root row renders the toggle (disabled+invisible when it has
       // no children — see ActionRow.tsx), so 'Expandir sub-acciones' isn't
       // unique; only 'parent's is actually enabled.
@@ -677,7 +677,7 @@ describe('ActionsListView', () => {
     afterEach(() => jest.restoreAllMocks())
 
     it('dragging a pending item toward the "above" band of a completed one does nothing — no reorder, no indicator', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       // done-1 is rect(0..40); the "above" band is the top 25% (y<10) — a
       // dragged rect whose center lands above that requires top < -10.
@@ -704,7 +704,7 @@ describe('ActionsListView', () => {
     })
 
     it('dragging a completed item toward the "below" band of a pending one does nothing — no reorder, no indicator', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       // pending-2 is rect(120..160); the "below" band is the bottom 25%
       // (y>150) — a dragged rect whose center lands below that requires
@@ -731,7 +731,7 @@ describe('ActionsListView', () => {
     })
 
     it('reordering within the completed group alone still works normally — same-group above/below is unaffected', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('done-2@2026-01-01T00:00:01.000Z', 'done-1@2026-01-01T00:00:00.000Z', rect(0), -15)
 
       expect(reorderMutate).toHaveBeenCalledWith(
@@ -741,7 +741,7 @@ describe('ActionsListView', () => {
     })
 
     it('nesting ("on") still works freely across completed/pending — a pending action can nest into a completed one', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       // done-1 rect(0..40), "on" band is the middle 50% (10<y<30) — center 22.
       drag('pending-1@2026-01-01T00:00:02.000Z', 'done-1@2026-01-01T00:00:00.000Z', rect(0), 2)
 
@@ -749,7 +749,7 @@ describe('ActionsListView', () => {
     })
 
     it('nesting ("on") still works freely across completed/pending — a completed action can nest into a pending one', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       // pending-1 rect(80..120), "on" band center is 100.
       drag('done-1@2026-01-01T00:00:00.000Z', 'pending-1@2026-01-01T00:00:02.000Z', rect(80), 82)
 
@@ -806,7 +806,7 @@ describe('ActionsListView', () => {
     }
 
     it('dropping on the middle band of a row nests the dragged item under it, instead of reordering', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       expect(updateActionItemMutate).toHaveBeenCalledWith(
         { id: 'action-1', body: { parentId: 'action-2' } },
@@ -816,21 +816,21 @@ describe('ActionsListView', () => {
     })
 
     it('dropping near the top edge (above band) reorders instead of nesting', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 10)
       expect(reorderMutate).toHaveBeenCalled()
       expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
     })
 
     it('dropping near the bottom edge (below band) reorders instead of nesting', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 70)
       expect(reorderMutate).toHaveBeenCalled()
       expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
     })
 
     it('shows a drop indicator on the target row while hovering the middle band, cleared after drop', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       act(() => {
         capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-01-01T00:00:00.000Z' } })
       })
@@ -867,7 +867,7 @@ describe('ActionsListView', () => {
       // way as he tried to reach it, before "on" ever kicked in. The real
       // fix never animates rows apart during a drag at all; the strategy
       // is unconditionally `() => null`, in every phase of the gesture.
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       const strategyArgs = { activeNodeRect: rect(35), activeIndex: 0, index: 1, rects: [rect(0), rect(40)], overIndex: 1 }
 
       // Before any drag.
@@ -897,7 +897,7 @@ describe('ActionsListView', () => {
     })
 
     it('expands the target row so the newly-nested item is visible immediately', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       // Re-render with the server's own resulting parentId, as the real
       // invalidate+refetch this mutation triggers would produce.
@@ -909,12 +909,12 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       expect(screen.getByText('Buy milk')).toBeInTheDocument()
     })
 
     it('notifies with Reintentar when nesting fails', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       const [, callbacks] = updateActionItemMutate.mock.calls[0]
       callbacks.onError()
@@ -932,7 +932,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
       expect(updateActionItemMutate).not.toHaveBeenCalled()
       expect(reorderMutate).not.toHaveBeenCalled()
@@ -987,7 +987,7 @@ describe('ActionsListView', () => {
     beforeEach(() => {
       // Both sub-levels need to actually be in the DOM for a drag to reach
       // them as `over` targets in the first place.
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       fireEvent.click(screen.getAllByLabelText('Expandir sub-acciones')[0]!)
       fireEvent.click(screen.getAllByLabelText('Expandir sub-acciones')[0]!)
     })

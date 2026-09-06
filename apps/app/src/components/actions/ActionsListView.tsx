@@ -30,7 +30,7 @@ import {
 } from '@/actions/use-action-items'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
-import { toKey } from '@/actions/periods'
+import { toKey, type Granularity } from '@/actions/periods'
 import { ActionRow } from './ActionRow'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import type { Block } from '@9nau/types'
@@ -58,12 +58,27 @@ const isRootItem = (item: AgendaItem, owed: ReadonlySet<string>): boolean => !it
  * Deliberately does not touch `Dashboard.tsx`/`ActionsSection.tsx`/
  * `EditableItem.tsx` — those still serve the quarantined "ActionsSection"
  * tab (content-topbar.tsx) until nau#146 consolidates them.
+ *
+ * `scale`/`anchor`, not a fixed `date: Date` — generalized so a period-view
+ * container (the jerárquico-expandible pattern PeriodBlock.tsx's legacy
+ * already proved, one instance per visible period — day, week, whichever)
+ * can mount one of these per period it shows, each fully autonomous with
+ * its own drag-and-drop and optimistic state, rather than trying to share
+ * one instance's state across periods. `scale: 'day'` was the only value
+ * ever passed before this change — the default keeps every existing call
+ * site correct with no edit.
  */
-export function ActionsListView({ date }: { date: Date }) {
+export function ActionsListView({
+  anchor,
+  scale = 'day',
+}: {
+  anchor: Date
+  scale?: Granularity
+}) {
   const activeWorkspaceId = useActiveWorkspaceId()
-  const dateKey = toKey(date)
+  const dateKey = toKey(anchor)
 
-  const { data, isLoading, isError } = useAgenda({ date: dateKey, scale: 'day', workspaceId: activeWorkspaceId ?? undefined })
+  const { data, isLoading, isError } = useAgenda({ date: dateKey, scale, workspaceId: activeWorkspaceId ?? undefined })
   // useAgenda's AgendaItem carries only what a row needs to render+order —
   // title, estimateMinutes, priority. Opening one in BlockEditor needs the
   // real Block.properties (body text, everything else the item carries),
@@ -598,7 +613,10 @@ export function ActionsListView({ date }: { date: Date }) {
 
     try {
       const created = await createActionItem.mutateAsync({ text: '', workspaceId: activeWorkspaceId ?? undefined })
-      await upsertPlanning.mutateAsync({ blockId: created.id, scale: 'day', anchor: `${dateKey}T00:00:00`, recurrence: null })
+      // Planned at this view's own scale, not a fixed 'day' — a "+ Add
+      // action" inside a week-scale instance must land the new item in that
+      // week, not silently re-anchor it to a single day nobody asked for.
+      await upsertPlanning.mutateAsync({ blockId: created.id, scale, anchor: `${dateKey}T00:00:00`, recurrence: null })
       // A freshly-created item has no `sortOrder` of its own, and the
       // server defaults a missing one to 0 (agenda.service.ts) — sorting
       // it before every existing row, at the top of the list, instead of

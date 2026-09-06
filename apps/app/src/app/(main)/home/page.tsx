@@ -258,7 +258,7 @@ export default function HomePage() {
           // in tmp/flows/IMPLEMENTATION-PLAN.md §4. Does not touch Dashboard/
           // ActionsSection/EditableItem (still serving the quarantined
           // "ActionsSection" tab above, until nau#146 consolidates them).
-          <ActionsListView date={new Date()} />
+          <ActionsListView anchor={new Date()} />
         ) : activeTab !== 'bandeja' ? (
           // Overview/Journal/References/Ideas are intentionally empty for
           // now. JournalView/SearchView/ProjectsView still exist, just not

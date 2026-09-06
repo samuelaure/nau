@@ -63,12 +63,27 @@ export interface Agenda {
   carriedCount: number
 }
 
-export const useAgenda = (params: { date: string; scale: AgendaPeriod; workspaceId?: string }) =>
+export const useAgenda = (params: {
+  date: string
+  scale: AgendaPeriod
+  workspaceId?: string
+  /**
+   * Omitted rather than defaulted to 'gregorian' here — the server already
+   * defaults to the workspace's system when this is absent
+   * (agenda.service.ts's `params.system ?? gregorian.id`), so hardcoding it
+   * client-side would just be a second place that default could drift from
+   * the first. Only worth passing once a view actually lets someone choose
+   * a non-default system — nothing does yet, since Gregorian is the only
+   * one implemented (tmp/blueprint-time.md §9-10).
+   */
+  system?: string
+}) =>
   useQuery<Agenda, Error>({
     queryKey: ['agenda', params],
     queryFn: () => {
       const search = new URLSearchParams({ date: params.date, scale: params.scale })
       if (params.workspaceId) search.append('workspaceId', params.workspaceId)
+      if (params.system) search.append('system', params.system)
       return apiClient.get(`/agenda?${search.toString()}`)
     },
     // `workspaceId: undefined` is "All workspaces" — a real, valid selection
