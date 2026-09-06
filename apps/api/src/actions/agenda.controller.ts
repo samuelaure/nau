@@ -61,6 +61,18 @@ export class AgendaController {
     @Query('workspaceId') workspaceId?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    /**
+     * Passed through, not validated against a fixed list: `SCALES` above is
+     * Gregorian-only because Gregorian is the only system implemented today
+     * (tmp/blueprint-time.md §9-10) — writing a multi-system whitelist here
+     * would be validating against systems that don't exist yet. An unknown
+     * system already fails safe further down: `SystemRegistry.find` returns
+     * `null` and `OccurrencesService.inView` returns `[]` rather than
+     * throwing (nau#64's own change). Accepted now, ahead of a second
+     * system actually landing, so the client doesn't need a second round
+     * trip through this controller once one does.
+     */
+    @Query('system') system?: string,
   ) {
     const ws = workspaceId ?? user.workspaceId;
     if (!ws) throw new BadRequestException('workspaceId is required');
@@ -75,6 +87,7 @@ export class AgendaController {
         from,
         to,
         scale,
+        system,
       });
     }
 
@@ -82,6 +95,7 @@ export class AgendaController {
       userId: user.sub,
       workspaceId: ws,
       scale,
+      system,
       date: date || new Date().toISOString(),
     });
   }
