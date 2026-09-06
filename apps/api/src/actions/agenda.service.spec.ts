@@ -6,6 +6,8 @@ import { BlockEventsService } from '../blocks/block-events.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspaceTimeService } from '../time/workspace-time.service';
 import { OccurrencesService } from '../time/occurrences.service';
+import { KindRegistryService } from '../core/kinds/kind-registry.service';
+import { SystemRegistry, gregorian } from '@nau/time';
 
 jest.mock('@prisma/client', () => ({
   PrismaClient: jest.fn().mockImplementation(() => ({})),
@@ -121,14 +123,32 @@ describe('AgendaService — meaning on top of Time', () => {
         {
           // Pinned to UTC with an ISO-Monday week so expected instants stay
           // readable. Which day opens a week is Time's answer, not this one's.
+          //
+          // `registry_` backed by a real `SystemRegistry` seeded with the real
+          // `gregorian` system, not a hand-rolled fake — `forPeriod`/`forRange`
+          // now resolve periods through the registry (nau#64: replaced the
+          // `gregorianPeriodAt` import), so the mock needs a system that
+          // actually answers `periodAt`, and the real one is no more work to
+          // wire than a stub would be.
           provide: WorkspaceTimeService,
           useValue: {
             resolveContext: jest
               .fn()
               .mockResolvedValue({ timezone: 'UTC', config: { firstDayOfWeek: 1 } }),
+            registry_: () => new SystemRegistry([gregorian]),
           },
         },
         { provide: OccurrencesService, useValue: { inView } },
+        {
+          // `schedulableTypes()` (nau#64) replaces the old hardcoded
+          // `AGENDA_TYPES` — every fixture block in this file is an
+          // 'action' or 'habit', so those are the two kinds declared here.
+          // The one test that plants a 'note' (line ~531) doesn't rely on
+          // this filter to exclude it; it stubs `blockFindMany` to return
+          // nothing regardless, so it stays correct either way.
+          provide: KindRegistryService,
+          useValue: { withCapability: () => [{ id: 'action' }, { id: 'habit' }] },
+        },
       ],
     }).compile();
 

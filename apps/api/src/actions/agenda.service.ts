@@ -3,31 +3,17 @@ import { PrismaService } from '../prisma/prisma.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
 import { BlockEventsService } from '../blocks/block-events.service';
+import { KindRegistryService } from '../core/kinds/kind-registry.service';
 import {
   dayIn,
   gregorian,
-  gregorianOverdueRatio,
-  gregorianPeriodAt,
   overlaps,
-  visibleIn,
   type Interval,
-  type Occurrence,
   type ResolveContext,
 } from '@nau/time';
+import { periodsBetween as actionsPeriodsBetween } from '@nau/actions/relations/time';
 import { WorkspaceTimeService } from '../time/workspace-time.service';
 import { OccurrencesService, type OccurrenceRef } from '../time/occurrences.service';
-
-/**
- * Block types that belong on an agenda.
- *
- * `appointment` used to be a fourth type here, alongside the legacy
- * `action`/`habit` — nau#139 retired it: an appointment isn't structurally
- * different from any other `actions.item`, just one with `properties.isFixed:
- * true` (packages/actions/src/schemas.ts). The one row that ever carried
- * `type: 'appointment'` (in both local dev and production) was migrated
- * before this line changed — confirmed via direct query, not assumed.
- */
-const AGENDA_TYPES = ['actions.item', 'action', 'habit'];
 
 export interface AgendaItem {
   blockId: string;
@@ -108,7 +94,20 @@ export class AgendaService {
     private readonly events: BlockEventsService,
     private readonly time: WorkspaceTimeService,
     private readonly occurrences: OccurrencesService,
+    private readonly kinds: KindRegistryService,
   ) {}
+
+  /**
+   * Which block types belong on an agenda — nau#64: replaces the hardcoded
+   * `AGENDA_TYPES` list with the capability each kind already declares
+   * (`ACTIONS_ITEM_CAPABILITIES.schedulable`, `actions.kinds.ts`). A kind
+   * registered later that declares itself schedulable is included with no
+   * edit here, which is the point of asking the registry instead of naming
+   * other modules' types by hand.
+   */
+  private schedulableTypes(): string[] {
+    return this.kinds.withCapability('schedulable').map((kind) => kind.id);
+  }
 
   async forPeriod(params: {
     userId: string;
@@ -126,7 +125,7 @@ export class AgendaService {
     const ctx = await this.time.resolveContext(params.workspaceId, system, now);
     const ref = dayIn(params.date, ctx.timezone).toDate();
 
-    const period = gregorianPeriodAt(params.scale, ref, ctx);
+    const period = this.time.registry_().find(system)?.periodAt(params.scale, ref, ctx) ?? null;
     if (!period) {
       return {
         ...this.summarise([]),
@@ -196,7 +195,7 @@ export class AgendaService {
     const end = dayIn(params.to, ctx.timezone).endOf('day').toDate();
     const range: Interval = { start, end };
 
-    const current = gregorianPeriodAt(scale, now, ctx);
+    const current = this.time.registry_().find(system)?.periodAt(scale, now, ctx) ?? null;
     const currentInRange =
       current !== null && overlaps(current.interval, range);
 
@@ -240,7 +239,7 @@ export class AgendaService {
       where: {
         workspaceId: params.workspaceId,
         deletedAt: null,
-        type: { in: AGENDA_TYPES },
+        type: { in: this.schedulableTypes() },
         planning: { is: null },
         // Resolved either way — done or cancelled — is not a next action
         // waiting to be placed; it has already been attended to. An item left
@@ -318,7 +317,7 @@ export class AgendaService {
     // not inside Time.
     const blockIds = [...new Set(occurrences.map((o) => o.blockId))];
     const blocks = await this.prisma.block.findMany({
-      where: { id: { in: blockIds }, type: { in: AGENDA_TYPES }, deletedAt: null },
+      where: { id: { in: blockIds }, type: { in: this.schedulableTypes() }, deletedAt: null },
       include: { planning: true },
     });
     const byId = new Map(blocks.map((b) => [b.id, b]));
@@ -376,7 +375,12 @@ export class AgendaService {
     carriedPeriods?: number;
   }): AgendaItem {
     const { block, props, occurrence, shownAt, ctx, history } = params;
-    const day = gregorianPeriodAt('day', shownAt, ctx);
+    // The occurrence's own system, not the view's — a block planned in a
+    // system other than the one being viewed still resolves its own day
+    // correctly, since translation between systems happens by interval
+    // overlap (packages/time's core), never by borrowing another system's
+    // scale.
+    const day = this.time.registry_().find(occurrence.system)?.periodAt('day', shownAt, ctx) ?? null;
 
     return {
       blockId: block.id,
@@ -425,7 +429,7 @@ export class AgendaService {
       where: {
         workspaceId,
         deletedAt: null,
-        type: { in: AGENDA_TYPES },
+        type: { in: this.schedulableTypes() },
         id: { notIn: [...alreadyShown] },
         planning: {
           is: { scale: carry.scale, recurrence: null, to: { lte: carry.from } },
@@ -441,7 +445,15 @@ export class AgendaService {
       if (!planning) continue;
       if (history.done.has(completionKey(block.id, planning.anchor))) continue;
 
-      const periods = this.periodsBetween(carry.scale, planning.from, carry.from, ctx);
+      const periods =
+        actionsPeriodsBetween(
+          this.time.registry_(),
+          planning.system,
+          carry.scale,
+          planning.from,
+          carry.from,
+          ctx,
+        ) ?? 0;
 
       out.push(
         this.toItem({
@@ -472,24 +484,6 @@ export class AgendaService {
     }
 
     return out;
-  }
-
-  /**
-   * How many whole periods of a scale separate two instants.
-   *
-   * Counted by walking the calendar rather than dividing by a nominal length,
-   * so it stays right across months of different lengths and DST changes.
-   */
-  private periodsBetween(scale: string, from: Date, to: Date, ctx: ResolveContext): number {
-    let count = 0;
-    let cursor = gregorianPeriodAt(scale, from, ctx);
-
-    while (cursor && cursor.interval.end && cursor.interval.end <= to && count < 512) {
-      count += 1;
-      cursor = gregorianPeriodAt(scale, cursor.interval.end, ctx);
-    }
-
-    return count;
   }
 
   /**
