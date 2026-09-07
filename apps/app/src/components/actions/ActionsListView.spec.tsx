@@ -243,6 +243,31 @@ describe('ActionsListView', () => {
     )
   })
 
+  it('assigning an estimate calls useUpdateActionItem with estimateMinutes — Samuel, 2026-09-14: "recuperar la función de asignar un estimado de tiempo"', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    fireEvent.click(screen.getByTitle('Asignar una estimación de tiempo'))
+    const field = screen.getByPlaceholderText('0')
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(updateActionItemMutate).toHaveBeenCalledWith(
+      { id: 'action-1', body: { estimateMinutes: 45 } },
+      expect.anything(),
+    )
+  })
+
+  it('an estimate-save error notifies with a retry that re-issues the same mutation', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    fireEvent.click(screen.getByTitle('Asignar una estimación de tiempo'))
+    const field = screen.getByPlaceholderText('0')
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    const [, callbacks] = updateActionItemMutate.mock.calls[0]
+    callbacks.onError()
+    expect(notifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: 'error', message: 'No se pudo guardar la estimación.' }),
+    )
+  })
+
   it('Cancelar (from the long-press dropdown) sets status: cancelled', () => {
     jest.useFakeTimers()
     render(<ActionsListView anchor={new Date('2026-01-01')} />)

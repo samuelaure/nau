@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat } from 'lucide-react'
+import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
 import type { AgendaItem } from '@/hooks/use-agenda-api'
@@ -33,6 +33,14 @@ function overdueTint(overdue: number): string {
   if (overdue < 1) return 'bg-amber-100/70 dark:bg-amber-500/10'
   if (overdue < 2) return 'bg-orange-100/70 dark:bg-orange-500/15'
   return 'bg-red-100/80 dark:bg-red-500/20'
+}
+
+/** Same formatting AgendaRow.tsx/AgendaView.tsx already use — duplicated rather than shared, same reasoning as `overdueTint`'s own comment above. */
+function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return m ? `${h} h ${m} min` : `${h} h`
 }
 
 /**
@@ -69,6 +77,7 @@ export function ActionRow({
   onMoveToTomorrow,
   onMoveToThisWeek,
   onTitleChange,
+  onEstimateChange,
   onOpenInBlockEditor,
   onMoveTo,
   onAssign,
@@ -99,6 +108,16 @@ export function ActionRow({
   onMoveToTomorrow: () => void
   onMoveToThisWeek: () => void
   onTitleChange: (nextTitle: string) => void
+  /**
+   * Samuel, 2026-09-14: "recuperar la función de asignar un estimado de
+   * tiempo a las acciones" — `estimateMinutes` already flows end-to-end on
+   * the backend and has a working input in `ItemComposer.tsx` (the
+   * quarantined AgendaView tab's own "+" form), but neither creating nor
+   * editing an item through THIS list ever had a way to set it. `null`
+   * clears the estimate (the badge below disappears — Badges' own "silence
+   * means nothing to say" rule already governs every other badge here).
+   */
+  onEstimateChange: (nextMinutes: number | null) => void
   onOpenInBlockEditor: () => void
   /** Calendar icon — "move to" a period/project. Disabled placeholder until nau#149's hierarchical navigator lands (this is Actions' own copy of the same gap ActionsSection.tsx's MoveTo already flags). */
   onMoveTo?: () => void
@@ -300,6 +319,35 @@ export function ActionRow({
         <GripVertical className="h-4 w-4" />
       </button>
 
+      {/*
+        [Play icon] — placeholder, no behaviour yet. Samuel, 2026-09-14:
+        "agregar un ícono de 'Play' on-hover entre los 6 puntos del
+        drag-n-drop y el toggle sub-items icon... por ahora no tiene uso,
+        pero lo dejarás con la nota y referencia al issue" — for a future
+        "selección y medición de tiempo invertido en la acción" (active
+        time-tracking, start/stop across sessions, per nau#163's own
+        design). `disabled`, not a stubbed onClick: a clickable button
+        that silently does nothing is worse than one that visibly can't be
+        clicked yet — the cursor and lack of any hover-response on the
+        icon itself both say "not wired up" without needing a tooltip
+        explaining why a click did nothing.
+
+        Same visible-on-row-hover treatment as the drag handle just
+        above (text-transparent → group-hover reveals it), not the
+        sub-action toggle's always-reserved-space pattern below — this
+        icon has no state to reflect yet (no timer is ever running from
+        here), so there is nothing lost by letting it disappear
+        entirely when the row isn't hovered.
+      */}
+      <button
+        disabled
+        title="Medir tiempo invertido — próximamente (nau#163)"
+        aria-label="Medir tiempo invertido — próximamente"
+        className="shrink-0 cursor-not-allowed text-transparent transition-colors group-hover:text-gray-300 dark:group-hover:text-gray-600"
+      >
+        <Play className="h-4 w-4" />
+      </button>
+
       {/* [sub-action toggle icon] — before the checkmark, per spec. Always reserves its width (even with no children) so rows align in a column regardless of which rows have sub-actions. */}
       <button
         onClick={(e) => {
@@ -475,6 +523,9 @@ export function ActionRow({
         </span>
       )}
 
+      {/* Estimated-duration badge — click to edit/assign. See EstimateBadge's own comment for why it's a small popover rather than an inline swap like the title's. Last of the informational badges, right before the right-side action cluster, since it's interactive (not just informational) the way every badge above it is. */}
+      <EstimateBadge minutes={item.estimateMinutes} onChange={onEstimateChange} />
+
       {/* Right cluster: calendar (move to) / person (assign) / open-in-BlockEditor. flex-1 above already opened the gap; this cluster just needs ml-auto is not itself required since the flex-1 wrapper (title's min-w-0 flex-1) plus this row's own items-center already produce the separation — see the width the title's flex-1 leaves. */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <button
@@ -514,5 +565,109 @@ export function ActionRow({
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * Click-to-edit duration badge — Samuel, 2026-09-14: "recuperar la función
+ * de asignar un estimado de tiempo a las acciones." `ItemComposer.tsx` has
+ * this same field at CREATE time; this is the missing piece — setting or
+ * changing it on an EXISTING row, which the current Acciones list never
+ * offered at all (only the quarantined AgendaView tab's own composer did).
+ *
+ * A plain `<input type="number">` rather than reusing `EditableText` —
+ * that component is built around single/multi-line prose (a title), not a
+ * bounded numeric value, and would need its own numeric-parsing branch
+ * bolted on for one caller. Follows the same click-to-edit shape as the
+ * title next to it, just with its own small popover instead of swapping
+ * in place — a bare number with no unit reads ambiguously inline ("30"
+ * could be anything), so the input needs the "min" label INSIDE the
+ * editing state, which a plain inline swap (like the title's own) has no
+ * room for at this badge's size.
+ */
+function EstimateBadge({
+  minutes,
+  onChange,
+}: {
+  minutes: number | null
+  onChange: (nextMinutes: number | null) => void
+}) {
+  const [isEditing, setIsEditing] = React.useState(false)
+  const [draft, setDraft] = React.useState('')
+  const inputRef = React.useRef<HTMLInputElement>(null)
+
+  const startEditing = () => {
+    setDraft(minutes != null ? String(minutes) : '')
+    setIsEditing(true)
+  }
+
+  // Focuses the instant the popover mounts — same "click to edit, type
+  // immediately" expectation EditableText's own click-to-edit already sets
+  // for the title right next to this badge.
+  React.useEffect(() => {
+    if (isEditing) inputRef.current?.focus()
+  }, [isEditing])
+
+  const commit = () => {
+    setIsEditing(false)
+    const trimmed = draft.trim()
+    if (trimmed === '') {
+      if (minutes != null) onChange(null) // cleared — only a real change writes
+      return
+    }
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed <= 0) return // invalid input — silently discarded, same as leaving the field as it was
+    if (parsed !== minutes) onChange(Math.round(parsed))
+  }
+
+  if (isEditing) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-300 bg-white px-1 py-0.5 text-[10px] dark:border-emerald-700 dark:bg-gray-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <input
+          ref={inputRef}
+          type="number"
+          min={0}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            } else if (e.key === 'Escape') {
+              setIsEditing(false)
+            }
+          }}
+          placeholder="0"
+          className="w-10 bg-transparent text-gray-700 outline-none dark:text-gray-200"
+        />
+        min
+      </span>
+    )
+  }
+
+  // Silence means nothing to say (Badges' own rule, elsewhere in this
+  // file) — an unestimated item shows a faint "+" affordance rather than
+  // nothing at all, since this is the one badge meant to be clicked into
+  // existence rather than only edited once already present.
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation()
+        startEditing()
+      }}
+      title={minutes != null ? 'Cambiar estimación' : 'Asignar una estimación de tiempo'}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium transition-colors',
+        minutes != null
+          ? 'text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-gray-700'
+          : 'text-transparent group-hover:text-gray-300 hover:!bg-gray-100 hover:!text-gray-500 dark:group-hover:text-gray-600',
+      )}
+    >
+      {minutes != null ? formatDuration(minutes) : '+ min'}
+    </button>
   )
 }

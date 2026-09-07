@@ -476,6 +476,23 @@ export function ActionsListView({
               },
             )
           }
+          onEstimateChange={(nextMinutes) =>
+            updateActionItem.mutate(
+              { id: item.blockId, body: { estimateMinutes: nextMinutes } },
+              {
+                onError: () =>
+                  notify({
+                    tone: 'error',
+                    message: 'No se pudo guardar la estimación.',
+                    action: {
+                      label: 'Reintentar',
+                      onClick: () =>
+                        updateActionItem.mutate({ id: item.blockId, body: { estimateMinutes: nextMinutes } }),
+                    },
+                  }),
+              },
+            )
+          }
           onOpenInBlockEditor={() => setOpenBlockId(item.blockId)}
         />
         {children.length > 0 && isExpanded && children.map((child) => renderRow(child, level + 1))}

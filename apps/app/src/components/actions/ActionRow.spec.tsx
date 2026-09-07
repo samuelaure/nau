@@ -66,6 +66,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -88,6 +89,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -115,6 +117,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -145,6 +148,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -178,6 +182,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={onMoveToTomorrow}
         onMoveToThisWeek={onMoveToThisWeek}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -206,6 +211,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -228,6 +234,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -250,6 +257,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -271,6 +279,7 @@ describe('ActionRow', () => {
             onMoveToTomorrow={noop}
             onMoveToThisWeek={noop}
             onTitleChange={noop}
+            onEstimateChange={noop}
             onOpenInBlockEditor={noop}
           />
         </SortableContext>
@@ -294,6 +303,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={onTitleChange}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -320,6 +330,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={onOpenInBlockEditor}
       />,
       { wrapper },
@@ -343,6 +354,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={onOpenInBlockEditor}
       />,
       { wrapper },
@@ -366,6 +378,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={onOpenInBlockEditor}
       />,
       { wrapper },
@@ -388,6 +401,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -409,6 +423,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
         onAssign={() => {}}
       />,
@@ -432,6 +447,7 @@ describe('ActionRow', () => {
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
           onTitleChange={noop}
+          onEstimateChange={noop}
           onOpenInBlockEditor={noop}
           level={level}
         />,
@@ -469,6 +485,7 @@ describe('ActionRow', () => {
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
         onTitleChange={noop}
+        onEstimateChange={noop}
         onOpenInBlockEditor={noop}
       />,
       { wrapper },
@@ -491,6 +508,7 @@ describe('ActionRow', () => {
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
           onTitleChange={noop}
+          onEstimateChange={noop}
           onOpenInBlockEditor={noop}
           dropIndicator={dropIndicator}
         />,
@@ -536,6 +554,7 @@ describe('ActionRow', () => {
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
           onTitleChange={noop}
+          onEstimateChange={noop}
           onOpenInBlockEditor={noop}
         />,
         { wrapper },
@@ -579,6 +598,7 @@ describe('ActionRow', () => {
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
           onTitleChange={noop}
+          onEstimateChange={noop}
           onOpenInBlockEditor={noop}
         />,
         { wrapper },
@@ -643,6 +663,7 @@ describe('ActionRow', () => {
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
           onTitleChange={noop}
+          onEstimateChange={noop}
           onOpenInBlockEditor={noop}
         />,
         { wrapper },
@@ -685,6 +706,144 @@ describe('ActionRow', () => {
       const { container } = renderRow({ isHabit: true, overdue: 2.5 })
       expect(container.firstElementChild).toHaveClass('bg-red-100/80')
       expect(container.firstElementChild).not.toHaveClass('bg-violet-50/50')
+    })
+  })
+
+  it('the Play icon placeholder is present, disabled, and points at nau#163 — no behaviour yet, Samuel 2026-09-14', () => {
+    render(
+      <ActionRow
+        item={makeItem()}
+        viewScale="day"
+        hasChildren={false}
+        childCount={0}
+        childrenExpanded={false}
+        onToggleChildrenExpanded={noop}
+        onToggleComplete={noop}
+        onCancel={noop}
+        onMoveToTomorrow={noop}
+        onMoveToThisWeek={noop}
+        onTitleChange={noop}
+        onEstimateChange={noop}
+        onOpenInBlockEditor={noop}
+      />,
+      { wrapper },
+    )
+    const playButton = screen.getByRole('button', { name: /Medir tiempo invertido/ })
+    expect(playButton).toBeDisabled()
+    expect(playButton).toHaveAttribute('title', expect.stringContaining('nau#163'))
+  })
+
+  describe('estimate badge — Samuel, 2026-09-14: "recuperar la función de asignar un estimado de tiempo a las acciones"', () => {
+    const renderRow = (itemOverrides: Partial<AgendaItem>, onEstimateChange: (n: number | null) => void = noop) =>
+      render(
+        <ActionRow
+          item={makeItem(itemOverrides)}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onEstimateChange={onEstimateChange}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+
+    it('an unestimated item shows the "+ min" affordance, not a blank space', () => {
+      renderRow({ estimateMinutes: null })
+      expect(screen.getByTitle('Asignar una estimación de tiempo')).toHaveTextContent('+ min')
+    })
+
+    it('an estimated item shows its formatted duration', () => {
+      renderRow({ estimateMinutes: 90 })
+      expect(screen.getByTitle('Cambiar estimación')).toHaveTextContent('1 h 30 min')
+    })
+
+    it('clicking the badge opens an editable input, pre-filled with the current value', () => {
+      renderRow({ estimateMinutes: 45 })
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      expect(screen.getByDisplayValue('45')).toBeInTheDocument()
+    })
+
+    it('clicking the unestimated affordance opens an empty input', () => {
+      renderRow({ estimateMinutes: null })
+      fireEvent.click(screen.getByTitle('Asignar una estimación de tiempo'))
+      expect(screen.getByPlaceholderText('0')).toHaveValue(null)
+    })
+
+    it('pressing Enter with a new value commits it', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: null }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Asignar una estimación de tiempo'))
+      fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '30' } })
+      fireEvent.keyDown(screen.getByPlaceholderText('0'), { key: 'Enter' })
+      expect(onEstimateChange).toHaveBeenCalledWith(30)
+    })
+
+    it('blurring with a new value also commits it — not just Enter', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: 20 }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      const input = screen.getByDisplayValue('20')
+      fireEvent.change(input, { target: { value: '25' } })
+      fireEvent.blur(input)
+      expect(onEstimateChange).toHaveBeenCalledWith(25)
+    })
+
+    it('committing the same value does not call onChange — no-op write avoided', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: 20 }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      fireEvent.blur(screen.getByDisplayValue('20'))
+      expect(onEstimateChange).not.toHaveBeenCalled()
+    })
+
+    it('clearing the field commits null — removes the estimate', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: 20 }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      const input = screen.getByDisplayValue('20')
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.blur(input)
+      expect(onEstimateChange).toHaveBeenCalledWith(null)
+    })
+
+    it('Escape cancels without committing', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: 20 }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      const input = screen.getByDisplayValue('20')
+      fireEvent.change(input, { target: { value: '999' } })
+      fireEvent.keyDown(input, { key: 'Escape' })
+      expect(onEstimateChange).not.toHaveBeenCalled()
+      // The badge is back to showing the ORIGINAL value, not the discarded draft.
+      expect(screen.getByTitle('Cambiar estimación')).toHaveTextContent('20 min')
+    })
+
+    it('a zero or negative value is silently discarded, not committed', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: 20 }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      const input = screen.getByDisplayValue('20')
+      fireEvent.change(input, { target: { value: '0' } })
+      fireEvent.blur(input)
+      expect(onEstimateChange).not.toHaveBeenCalled()
+    })
+
+    it('a non-numeric typed value never reaches the input at all — type="number" itself refuses it, confirmed via jsdom leaving the field empty, which then commits as a clear', () => {
+      const onEstimateChange = jest.fn()
+      renderRow({ estimateMinutes: 20 }, onEstimateChange)
+      fireEvent.click(screen.getByTitle('Cambiar estimación'))
+      const input = screen.getByDisplayValue('20')
+      fireEvent.change(input, { target: { value: 'abc' } })
+      expect(input).toHaveValue(null) // the browser's own number-input parsing, not this component's
+      fireEvent.blur(input)
+      expect(onEstimateChange).toHaveBeenCalledWith(null)
     })
   })
 })
