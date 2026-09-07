@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ScaleId } from '@nau/time'
+import { readPersistedBoolean } from '@/lib/state/persisted-field'
 
 /**
  * `ActionsPeriodStream`'s own navigation state — scale, the anchor its
@@ -43,7 +44,35 @@ interface ActionsPeriodState {
    * block's.
    */
   navigate: (anchor: Date, scale: ScaleId) => void
+  /**
+   * Whether a period block also shows items rolled up from a finer scale
+   * inside it (a day's action inside a week, a daily habit inside a month)
+   * — Samuel, 2026-09-11: "eso no debería ser así, al menos no de forma
+   * predeterminada." Defaults to `false`, matching the server's own default
+   * (`useAgenda`'s `includeSubPeriods`) so a fresh session and an explicit
+   * "off" agree without either one having to know the other's default.
+   * Persisted — unlike `scale`/`center` (which describe WHERE in time
+   * someone is, and should reset fresh each session), this is a genuine
+   * display preference, the same category `notes-view-store.ts`'s
+   * `groupBy` already persists.
+   */
+  showSubPeriods: boolean
+  setShowSubPeriods: (showSubPeriods: boolean) => void
+  /**
+   * Whether completed items stay visible — Samuel, 2026-09-11: "sería
+   * genial otro toggle para mostrar o no las tareas completadas." Defaults
+   * to `true` (today's implicit behaviour: nothing hides them), so turning
+   * this off is an opt-in narrowing, not a silent behaviour change for
+   * anyone who never touches the control.
+   */
+  showCompleted: boolean
+  setShowCompleted: (showCompleted: boolean) => void
+  /** Pulls in whatever was persisted, once mounted client-side — see `persisted-field.ts`'s own file comment for why this can't happen at store-creation time. */
+  hydrateFromStorage: () => void
 }
+
+const SHOW_SUB_PERIODS_KEY = 'nau:actions-show-sub-periods'
+const SHOW_COMPLETED_KEY = 'nau:actions-show-completed'
 
 /** Local midnight — see `ActionsPeriodStream`'s own retired comment (now here) on why: `new Date()` evaluated once during SSR and again during client hydration lands milliseconds apart, and once `anchor.toISOString()` started reaching the DOM as a real attribute (`data-row-key`, for GroupingColumn's height measurement) that drift surfaced as a real hydration warning, confirmed live. Truncating to local Y/M/D fields removes the millisecond/second/minute/hour instability — "today" as a calendar date is stable within the same day regardless of the exact instant either render pass runs at. */
 function todayLocalMidnight(): Date {
@@ -59,4 +88,29 @@ export const useActionsPeriodStore = create<ActionsPeriodState>((set) => ({
   setPast: (updater) => set((s) => ({ past: updater(s.past) })),
   setFuture: (updater) => set((s) => ({ future: updater(s.future) })),
   navigate: (anchor, scale) => set({ scale, center: anchor, past: 3, future: 1 }),
+  // Both start at their SSR-safe default (false/true) — same two-step dance
+  // `persisted-field.ts` documents: reading localStorage inside `create()`'s
+  // initializer would run before hydration reconciles, and a returning
+  // visitor with `showSubPeriods: true` stored would then mismatch the
+  // server's always-false markup. `hydrateFromStorage` (called from
+  // AppShell, below) corrects it once, after first paint.
+  showSubPeriods: false,
+  setShowSubPeriods: (showSubPeriods) =>
+    set(() => {
+      if (typeof window !== 'undefined') localStorage.setItem(SHOW_SUB_PERIODS_KEY, String(showSubPeriods))
+      return { showSubPeriods }
+    }),
+  showCompleted: true,
+  setShowCompleted: (showCompleted) =>
+    set(() => {
+      if (typeof window !== 'undefined') localStorage.setItem(SHOW_COMPLETED_KEY, String(showCompleted))
+      return { showCompleted }
+    }),
+  hydrateFromStorage: () => {
+    if (typeof window === 'undefined') return
+    set({
+      showSubPeriods: readPersistedBoolean(SHOW_SUB_PERIODS_KEY, false),
+      showCompleted: readPersistedBoolean(SHOW_COMPLETED_KEY, true),
+    })
+  },
 }))

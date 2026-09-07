@@ -36,6 +36,8 @@ const makeItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   carriedPeriods: 0,
   rescheduledCount: 0,
   overdue: 0,
+  ownScale: 'day',
+  occurrenceCount: 1,
   ...overrides,
 })
 
@@ -54,6 +56,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -75,6 +78,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -101,6 +105,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -130,6 +135,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -162,6 +168,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -189,6 +196,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -210,6 +218,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren
         childCount={2}
         childrenExpanded={false}
@@ -231,6 +240,7 @@ describe('ActionRow', () => {
     const { rerender } = render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -251,6 +261,7 @@ describe('ActionRow', () => {
         <SortableContext items={['action-1@2026-01-01T00:00:00.000Z']}>
           <ActionRow
             item={makeItem()}
+            viewScale="day"
             hasChildren
             childCount={3}
             childrenExpanded={false}
@@ -273,6 +284,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -298,6 +310,7 @@ describe('ActionRow', () => {
     const { container } = render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -320,6 +333,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -342,6 +356,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -363,6 +378,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -383,6 +399,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem()}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -405,6 +422,7 @@ describe('ActionRow', () => {
       render(
         <ActionRow
           item={makeItem()}
+          viewScale="day"
           hasChildren={false}
           childCount={0}
           childrenExpanded={false}
@@ -441,6 +459,7 @@ describe('ActionRow', () => {
     render(
       <ActionRow
         item={makeItem({ done: true })}
+        viewScale="day"
         hasChildren={false}
         childCount={0}
         childrenExpanded={false}
@@ -462,6 +481,7 @@ describe('ActionRow', () => {
       render(
         <ActionRow
           item={makeItem()}
+          viewScale="day"
           hasChildren={false}
           childCount={0}
           childrenExpanded={false}
@@ -498,6 +518,49 @@ describe('ActionRow', () => {
     it("'on' highlights the whole row", () => {
       const { container } = renderWith('on')
       expect(container.querySelector('.ring-emerald-400')).toBeInTheDocument()
+    })
+  })
+
+  describe('sub-period rollup — Samuel, 2026-09-11: items shown from a finer period must read visually distinct', () => {
+    const renderRow = (itemOverrides: Partial<AgendaItem>, viewScale = 'week') =>
+      render(
+        <ActionRow
+          item={makeItem(itemOverrides)}
+          viewScale={viewScale}
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+
+    it('a row whose ownScale matches the view is undecorated — no dashed border, no date badge', () => {
+      const { container } = renderRow({ ownScale: 'week' }, 'week')
+      expect(container.querySelector('.border-dashed')).not.toBeInTheDocument()
+    })
+
+    it('a row rolled up from a finer scale gets the dashed-border treatment and a date badge', () => {
+      const { container } = renderRow({ ownScale: 'day', shownAt: '2026-01-03T00:00:00.000Z' }, 'week')
+      expect(container.querySelector('.border-dashed')).toBeInTheDocument()
+      // es-ES short day/month form — enough to say WHICH day, not a full date.
+      expect(screen.getByTitle('Planificada en un período inferior, mostrada aquí por el toggle de sub-periodos')).toBeInTheDocument()
+    })
+
+    it('occurrenceCount 1 (the default — everything except a collapsed habit) shows no ×N badge', () => {
+      renderRow({ ownScale: 'day', occurrenceCount: 1 }, 'week')
+      expect(screen.queryByText(/^×/)).not.toBeInTheDocument()
+    })
+
+    it('occurrenceCount > 1 (a collapsed habit) shows the ×N badge with the real count', () => {
+      renderRow({ ownScale: 'day', occurrenceCount: 5, recurring: true, isHabit: true }, 'week')
+      expect(screen.getByText('×5')).toBeInTheDocument()
     })
   })
 })

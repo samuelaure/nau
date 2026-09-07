@@ -22,6 +22,7 @@ import { toKey, type Granularity } from '@/actions/periods'
 import { ActionRow } from './ActionRow'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import { useActionsDrag, type RegisteredPeriod } from './actions-drag-context'
+import { useActionsPeriodStore } from './actions-period-store'
 import type { Block } from '@9nau/types'
 
 /**
@@ -78,7 +79,19 @@ export function ActionsListView({
   const dateKey = toKey(anchor)
   const periodKey = `${scale}:${dateKey}`
 
-  const { data, isLoading, isError } = useAgenda({ date: dateKey, scale, workspaceId: activeWorkspaceId ?? undefined })
+  // Both toggles live in the stream-wide store (ActionsPeriodControls, in
+  // the topbar) — Samuel, 2026-09-11, explicitly asked for them there
+  // rather than per-block, matching how `scale`/`center` already apply to
+  // every visible period at once.
+  const showSubPeriods = useActionsPeriodStore((s) => s.showSubPeriods)
+  const showCompleted = useActionsPeriodStore((s) => s.showCompleted)
+
+  const { data, isLoading, isError } = useAgenda({
+    date: dateKey,
+    scale,
+    workspaceId: activeWorkspaceId ?? undefined,
+    includeSubPeriods: showSubPeriods,
+  })
   // useAgenda's AgendaItem carries only what a row needs to render+order —
   // title, estimateMinutes, priority. Opening one in BlockEditor needs the
   // real Block.properties (body text, everything else the item carries),
@@ -156,17 +169,31 @@ export function ActionsListView({
    * reading the flat, ungrouped `order` array exactly as before, so the
    * reorder mutation (which rewrites every block's sortOrder from that
    * flat array) stays correct regardless of how a group is drawn.
+   *
+   * `showCompleted: false` drops the completed group entirely, right here
+   * — same presentation-only guarantee: `order`/`descendantsOf`/the drag
+   * context's own registered `items` are untouched, so a completed item
+   * hidden by this toggle can still be dragged onto (it's just not drawn),
+   * and re-enabling the toggle shows it again with no data round-trip.
    */
   const groupByCompletion = (items: AgendaItem[]): AgendaItem[] => {
     const completed = items.filter((i) => i.done)
     const pending = items.filter((i) => !i.done)
-    return [...completed, ...pending]
+    return showCompleted ? [...completed, ...pending] : pending
   }
 
   // Rows to draw as a tree — see isRootItem's own comment for the root rule.
   const { roots, childrenOf, descendantsOf } = React.useMemo(() => {
-    const owed = new Set(order.map((o) => o.blockId))
-    const rootItems = order.filter((o) => isRootItem(o, owed))
+    // `owed` is the set of blockIds a child can actually be nested under —
+    // narrowed to VISIBLE ones (respecting `showCompleted`) rather than
+    // every blockId in `order`, so a pending child of a completed (now
+    // hidden) parent draws at root instead of disappearing along with it.
+    // Without this, turning the "completadas" toggle off would silently
+    // hide not just completed rows but every pending descendant of one —
+    // the same orphaning isRootItem's own comment already describes for a
+    // parent outside the period, just triggered by a different filter.
+    const owed = new Set(order.filter((o) => showCompleted || !o.done).map((o) => o.blockId))
+    const rootItems = order.filter((o) => isRootItem(o, owed) && (showCompleted || !o.done))
     const byParent = new Map<string, AgendaItem[]>()
     for (const item of order) {
       if (!item.parentId) continue
@@ -196,7 +223,8 @@ export function ActionsListView({
       childrenOf: (blockId: string) => groupByCompletion(byParent.get(blockId) ?? []),
       descendantsOf,
     }
-  }, [order])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, showCompleted])
 
   const moveToScale = (blockId: string, scale: 'day' | 'week', daysAhead: number) => {
     const anchor = new Date()
@@ -384,6 +412,7 @@ export function ActionsListView({
       <React.Fragment key={reactKey}>
         <ActionRow
           item={item}
+          viewScale={scale}
           level={level}
           autoFocusTitle={item.blockId === autoFocusBlockId}
           onAutoFocusConsumed={() => setAutoFocusBlockId(null)}
@@ -493,6 +522,11 @@ export function ActionsListView({
       carriedPeriods: 0,
       rescheduledCount: 0,
       overdue: 0,
+      // Planned at this view's own scale (see the upsertPlanning call
+      // below, same reasoning) — never a rolled-up sub-period item, so
+      // ownScale always equals the view's own scale for a just-created row.
+      ownScale: scale,
+      occurrenceCount: 1,
     }
     const previousOrder = order
     setOrder((prev) => [...prev, optimisticItem])

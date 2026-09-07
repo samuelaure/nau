@@ -8,6 +8,7 @@ import { useUpdateActionItem, useCreateActionItem, useDeleteActionItem, useGetAc
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
 import { useActionsDrag } from './actions-drag-context'
+import { useActionsPeriodStore } from './actions-period-store'
 
 jest.mock('@/hooks/use-agenda-api')
 jest.mock('@/hooks/use-schedule-api')
@@ -78,6 +79,8 @@ const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   carriedPeriods: 0,
   rescheduledCount: 0,
   overdue: 0,
+  ownScale: 'day',
+  occurrenceCount: 1,
   ...overrides,
 })
 
@@ -134,6 +137,11 @@ describe('ActionsListView', () => {
       ],
     })
     useActiveWorkspaceIdMock.mockReturnValue('ws-1')
+    // ActionsListView is not mocked, unlike every other store this file
+    // touches — the store persists across tests (module-level state), so
+    // it needs the same explicit reset ActionsPeriodStream.spec.tsx already
+    // applies for the same reason.
+    useActionsPeriodStore.setState({ showSubPeriods: false, showCompleted: true })
     useActionsDragMock.mockReturnValue({
       registerPeriod: (p: any) => {
         lastRegistered = p
@@ -634,6 +642,90 @@ describe('ActionsListView', () => {
       expect(reorderMutate).toHaveBeenCalledWith(
         expect.objectContaining({ blockIds: ['child-done', 'child-pending'] }),
         expect.anything(),
+      )
+    })
+  })
+
+  describe('sub-periodos toggle — Samuel, 2026-09-11', () => {
+    it('passes includeSubPeriods: false to useAgenda by default', () => {
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(useAgendaMock).toHaveBeenCalledWith(expect.objectContaining({ includeSubPeriods: false }))
+    })
+
+    it('passes includeSubPeriods: true once the store toggle is on', () => {
+      useActionsPeriodStore.setState({ showSubPeriods: true })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(useAgendaMock).toHaveBeenCalledWith(expect.objectContaining({ includeSubPeriods: true }))
+    })
+  })
+
+  describe('completadas toggle — Samuel, 2026-09-11', () => {
+    it('shows completed items by default (showCompleted defaults to true)', () => {
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([makeAgendaItem({ blockId: 'done-1', title: 'Done one', done: true })]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(screen.getByText('Done one')).toBeInTheDocument()
+    })
+
+    it('hides completed root items once the toggle is off', () => {
+      useActionsPeriodStore.setState({ showCompleted: false })
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'done-1', title: 'Done one', done: true }),
+          makeAgendaItem({ blockId: 'pending-1', title: 'Pending one', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(screen.queryByText('Done one')).not.toBeInTheDocument()
+      expect(screen.getByText('Pending one')).toBeInTheDocument()
+    })
+
+    it('a pending child of a HIDDEN completed parent draws at root instead of disappearing with it', () => {
+      // The orphaning case this toggle introduces: isRootItem's own rule
+      // (a child whose parent isn't in the visible set draws at root)
+      // already covers "parent outside the period" — this is the same
+      // mechanism triggered by a different filter, per this file's own
+      // comment on `owed` in the roots/childrenOf memo.
+      useActionsPeriodStore.setState({ showCompleted: false })
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'parent-done', title: 'Parent done', done: true, occurrenceAt: '2026-01-01T00:00:00.000Z' }),
+          makeAgendaItem({
+            blockId: 'child-pending',
+            title: 'Child pending',
+            parentId: 'parent-done',
+            occurrenceAt: '2026-01-01T00:00:01.000Z',
+          }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(screen.queryByText('Parent done')).not.toBeInTheDocument()
+      expect(screen.getByText('Child pending')).toBeInTheDocument()
+    })
+
+    it('does not touch `order` (the drag context\'s registered items) — hiding is presentation-only', () => {
+      useActionsPeriodStore.setState({ showCompleted: false })
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'done-1', title: 'Done one', done: true }),
+          makeAgendaItem({ blockId: 'pending-1', title: 'Pending one', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      // lastRegistered.items is what ActionsPeriodStream's cross-period drag
+      // reads from — it must still see the hidden row, or a drop-target
+      // computation involving it would silently break.
+      expect(lastRegistered.items.map((i: AgendaItem) => i.blockId)).toEqual(
+        expect.arrayContaining(['done-1', 'pending-1']),
       )
     })
   })

@@ -48,6 +48,21 @@ export interface AgendaItem {
   rescheduledCount: number
   /** How far past due, as a multiple of the schedule's own interval. */
   overdue: number
+  /**
+   * The scale this block was actually planned at — `'day'` for a daily habit
+   * or a one-off action, even inside a coarser view (a week, a month). A row
+   * whose `ownScale` differs from the view's own scale is a rolled-up
+   * sub-period item, only present at all when `includeSubPeriods` was passed
+   * to `useAgenda`/`useAgendaRange` — see those hooks' own comments.
+   */
+  ownScale: AgendaPeriod
+  /**
+   * How many real occurrences this one row stands in for. Always 1 except a
+   * recurring block (a habit) collapsed under `includeSubPeriods: false` at
+   * a coarser scale than its own — Samuel, 2026-09-11: "prefiero... solo
+   * mostrarlo una vez con un conteo de ocurrencias en ese periodo."
+   */
+  occurrenceCount: number
 }
 
 export interface Agenda {
@@ -77,6 +92,15 @@ export const useAgenda = (params: {
    * one implemented (tmp/blueprint-time.md §9-10).
    */
   system?: string
+  /**
+   * Whether a finer-grained planning (a day inside a week view, a daily
+   * habit inside a month view) should be included at all — Samuel,
+   * 2026-09-11: "eso no debería ser así, al menos no de forma
+   * predeterminada." Omitted or `false` matches the server's own default
+   * (`OccurrencesService.ViewQuery.includeSubPeriods`); only the literal
+   * `true` opts in, driven by ActionsPeriodControls' own toggle.
+   */
+  includeSubPeriods?: boolean
 }) =>
   useQuery<Agenda, Error>({
     queryKey: ['agenda', params],
@@ -84,6 +108,7 @@ export const useAgenda = (params: {
       const search = new URLSearchParams({ date: params.date, scale: params.scale })
       if (params.workspaceId) search.append('workspaceId', params.workspaceId)
       if (params.system) search.append('system', params.system)
+      if (params.includeSubPeriods) search.append('includeSubPeriods', 'true')
       return apiClient.get(`/agenda?${search.toString()}`)
     },
     // `workspaceId: undefined` is "All workspaces" — a real, valid selection

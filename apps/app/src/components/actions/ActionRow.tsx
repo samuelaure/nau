@@ -35,6 +35,7 @@ const LONG_PRESS_MS = 500
  */
 export function ActionRow({
   item,
+  viewScale,
   hasChildren,
   childCount,
   childrenExpanded,
@@ -53,6 +54,17 @@ export function ActionRow({
   onAutoFocusConsumed,
 }: {
   item: AgendaItem
+  /**
+   * The scale this list itself is drawn at (`ActionsListView`'s own
+   * `scale` prop) — compared against `item.ownScale` to tell a row that
+   * genuinely belongs to this period from one rolled up from a finer one
+   * (only ever present at all when `ActionsPeriodControls`' "sub-periodos"
+   * toggle is on — see `use-agenda-api.ts`'s own `includeSubPeriods`).
+   * Samuel, 2026-09-11: "deberían estar identificadas visualmente
+   * separando las que son de periodos inferiores... de las que son
+   * propiamente del periodo."
+   */
+  viewScale: string
   hasChildren: boolean
   /** Direct children count in the current list — 0 renders no counter, matching Badges' "silence means nothing to say" rule elsewhere in this codebase. */
   childCount: number
@@ -164,6 +176,23 @@ export function ActionRow({
     onToggleComplete(!item.done)
   }
 
+  // A row rolled up from a finer scale than this list itself is drawn at —
+  // only possible at all when ActionsPeriodControls' "sub-periodos" toggle
+  // requested them (use-agenda-api.ts's includeSubPeriods), never a normal
+  // state otherwise. Compared by string equality, not typicalMs: the view
+  // already knows its own scale id, and `ownScale` is that same vocabulary
+  // (`AgendaPeriod`/`ScaleId`), so there's nothing to resolve through the
+  // time registry just to answer "same or different".
+  const isSubPeriodItem = item.ownScale !== viewScale
+  // A habit collapsed into one representative row standing in for several
+  // real occurrences — see OccurrencesService.inView's own comment on why
+  // collapsing (not omitting) was the choice. Only possible when
+  // isSubPeriodItem is also true (collapsing only ever happens at a scale
+  // coarser than the habit's own), but checked independently since a
+  // future non-recurring rollup case should never accidentally inherit
+  // this badge.
+  const occurrenceBadge = item.occurrenceCount > 1 ? item.occurrenceCount : null
+
   return (
     <div
       ref={setNodeRef}
@@ -182,6 +211,15 @@ export function ActionRow({
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
         isDragging && 'opacity-60 shadow-lg',
         item.done && 'opacity-60',
+        // A rolled-up sub-period item reads visually distinct from this
+        // period's own rows — Samuel's own explicit ask, not just a nice-
+        // to-have: without this, a shown-by-toggle day inside a week view
+        // looks identical to a genuine week-level item, which defeats the
+        // point of labeling where something actually lives. Dashed border
+        // + slightly lower opacity, not a background tint — a tint would
+        // collide with the 'on' drop highlight below and with `item.done`'s
+        // own opacity, both of which can co-occur with this.
+        isSubPeriodItem && 'border border-dashed border-gray-200 opacity-80 dark:border-gray-700',
         // 'on': the whole row highlights — it's about to become the
         // dragged item's parent. 'above'/'below' get a thin insertion line
         // instead (rendered below, absolutely positioned) rather than a
@@ -304,6 +342,35 @@ export function ActionRow({
           )}
         />
       </div>
+
+      {/* Sub-period badge — the day (or whatever finer period) this rolled-up
+          row actually belongs to, so "shown here but not really this
+          period's own" reads at a glance rather than only through the
+          dashed-border styling on the row itself, which alone wouldn't say
+          WHICH other period. es-ES day/month, short form — enough to
+          place it without competing with the title for width. */}
+      {isSubPeriodItem && (
+        <span
+          className="shrink-0 rounded border border-gray-200 px-1 py-0.5 text-[10px] font-medium text-gray-400 dark:border-gray-700 dark:text-gray-500"
+          title="Planificada en un período inferior, mostrada aquí por el toggle de sub-periodos"
+        >
+          {new Date(item.shownAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+        </span>
+      )}
+
+      {/* Occurrence-count badge — a habit collapsed into one row standing
+          in for several real occurrences this period (see
+          OccurrencesService.inView's own comment). Distinct from the
+          sub-items counter below: this counts OCCURRENCES OF THIS SAME
+          block, not distinct children. */}
+      {occurrenceBadge !== null && (
+        <span
+          className="flex shrink-0 items-center gap-0.5 rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+          title={`${occurrenceBadge} ocurrencias en este período`}
+        >
+          ×{occurrenceBadge}
+        </span>
+      )}
 
       {/* [number + sub-items icon] — right after the title, only when there's something to say. */}
       {childCount > 0 && (

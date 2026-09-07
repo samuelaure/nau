@@ -70,6 +70,8 @@ const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   carriedPeriods: 0,
   rescheduledCount: 0,
   overdue: 0,
+  ownScale: 'day',
+  occurrenceCount: 1,
   ...overrides,
 })
 
