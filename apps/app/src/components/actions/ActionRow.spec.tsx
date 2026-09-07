@@ -563,4 +563,68 @@ describe('ActionRow', () => {
       expect(screen.getByText('×5')).toBeInTheDocument()
     })
   })
+
+  describe('overdue/carried/rescheduled indicators — ported from AgendaRow.tsx (Samuel, 2026-09-11: "recupera los indicadores visuales de arrastre y pospuesto que se tiene en AgendaView")', () => {
+    const renderRow = (itemOverrides: Partial<AgendaItem>) =>
+      render(
+        <ActionRow
+          item={makeItem(itemOverrides)}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+
+    it('overdue: 0 (on time) applies no tint class', () => {
+      const { container } = renderRow({ overdue: 0 })
+      expect(container.querySelector('.bg-amber-50\\/60')).not.toBeInTheDocument()
+      expect(container.querySelector('.bg-red-100\\/80')).not.toBeInTheDocument()
+    })
+
+    it('overdue < 0.5 gets the lightest amber wash', () => {
+      const { container } = renderRow({ overdue: 0.2 })
+      expect(container.firstElementChild).toHaveClass('bg-amber-50/60')
+    })
+
+    it('overdue >= 2 gets the fully-red wash — two intervals late reads as a decision not to do it', () => {
+      const { container } = renderRow({ overdue: 2.5 })
+      expect(container.firstElementChild).toHaveClass('bg-red-100/80')
+    })
+
+    it('no carriedFrom renders no "arrastrada" badge', () => {
+      renderRow({ carriedFrom: null })
+      expect(screen.queryByText(/arrastrada/)).not.toBeInTheDocument()
+    })
+
+    it('a carriedFrom item shows "arrastrada ×N" with the original date in its tooltip', () => {
+      renderRow({ carriedFrom: '2026-01-01T00:00:00.000Z', carriedPeriods: 3 })
+      expect(screen.getByText('arrastrada ×3')).toBeInTheDocument()
+      expect(screen.getByTitle(/Sin completar desde el/)).toBeInTheDocument()
+    })
+
+    it('rescheduledCount: 0 renders no "pospuesta" badge', () => {
+      renderRow({ rescheduledCount: 0 })
+      expect(screen.queryByText(/pospuesta/)).not.toBeInTheDocument()
+    })
+
+    it('rescheduledCount > 0 shows "pospuesta ×N"', () => {
+      renderRow({ rescheduledCount: 2 })
+      expect(screen.getByText('pospuesta ×2')).toBeInTheDocument()
+    })
+
+    it('carried and rescheduled badges can co-occur — they track different things', () => {
+      renderRow({ carriedFrom: '2026-01-01T00:00:00.000Z', carriedPeriods: 1, rescheduledCount: 4 })
+      expect(screen.getByText('arrastrada ×1')).toBeInTheDocument()
+      expect(screen.getByText('pospuesta ×4')).toBeInTheDocument()
+    })
+  })
 })

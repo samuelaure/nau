@@ -3,13 +3,37 @@
 import * as React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers } from 'lucide-react'
+import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
 import type { AgendaItem } from '@/hooks/use-agenda-api'
 
 /** ~macOS/Notion/Linear's long-press threshold for "hold to reveal options" — not tunable per-instance; one feel across the app. */
 const LONG_PRESS_MS = 500
+
+/**
+ * How late something is, as a background wash — ported verbatim from
+ * `AgendaRow.tsx` (Samuel, 2026-09-11: "recupera los indicadores visuales
+ * de arrastre y pospuesto que se tiene en AgendaView"). Kept as its own
+ * copy rather than a shared import: `AgendaRow` is quarantined behind the
+ * "AgendaView" tab per this file's own header comment, and the two rows'
+ * styling is otherwise deliberately independent (different left cluster,
+ * different tree structure) — importing one function from a component
+ * this one explicitly does not share code with would be a stranger
+ * coupling than just keeping the four-line scale duplicated.
+ *
+ * The server reports lateness as a multiple of the schedule's own
+ * interval, so a daily habit and a monthly one turn red at the same
+ * *relative* point rather than the same number of days. Fully red at two
+ * intervals late: one interval is a slip, two is a decision not to do it.
+ */
+function overdueTint(overdue: number): string {
+  if (overdue <= 0) return ''
+  if (overdue < 0.5) return 'bg-amber-50/60 dark:bg-amber-500/5'
+  if (overdue < 1) return 'bg-amber-100/70 dark:bg-amber-500/10'
+  if (overdue < 2) return 'bg-orange-100/70 dark:bg-orange-500/15'
+  return 'bg-red-100/80 dark:bg-red-500/20'
+}
 
 /**
  * One row in Actions' own list — not `AgendaRow` (agenda-view's occurrence
@@ -193,6 +217,12 @@ export function ActionRow({
   // this badge.
   const occurrenceBadge = item.occurrenceCount > 1 ? item.occurrenceCount : null
 
+  // "arrastrada ×N" badge's own date — same computation AgendaRow.tsx uses,
+  // ported alongside overdueTint.
+  const carriedOn = item.carriedFrom
+    ? new Date(item.carriedFrom).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+    : null
+
   return (
     <div
       ref={setNodeRef}
@@ -209,6 +239,11 @@ export function ActionRow({
       className={cn(
         'group relative flex items-center gap-2 rounded-lg px-2 py-1.5',
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
+        // Overdue wash — ported from AgendaRow.tsx (see overdueTint's own
+        // comment). Applied before isDragging/done so those still win
+        // visually when they co-occur (an overdue item mid-drag or already
+        // completed shouldn't fight the tint for attention).
+        overdueTint(item.overdue),
         isDragging && 'opacity-60 shadow-lg',
         item.done && 'opacity-60',
         // A rolled-up sub-period item reads visually distinct from this
@@ -380,6 +415,31 @@ export function ActionRow({
         >
           <Layers className="h-3 w-3" />
           {childCount}
+        </span>
+      )}
+
+      {/* "arrastrada ×N" / "pospuesta ×N" — ported from AgendaRow.tsx.
+          Two separate badges because they mean different things: time
+          passing (carried, unattended across periods) is not a decision,
+          while a manual reschedule is — one number would hide which
+          happened, same reasoning AgendaRow's own comment states. */}
+      {carriedOn && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+          title={`Sin completar desde el ${carriedOn}`}
+        >
+          <CornerDownRight className="h-3 w-3" />
+          arrastrada ×{item.carriedPeriods}
+        </span>
+      )}
+
+      {item.rescheduledCount > 0 && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-100 px-1.5 py-px text-[10px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-400"
+          title="Veces que la has pospuesto a mano"
+        >
+          <MoveRight className="h-3 w-3" />
+          pospuesta ×{item.rescheduledCount}
         </span>
       )}
 
