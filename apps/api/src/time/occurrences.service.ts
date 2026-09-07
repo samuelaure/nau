@@ -108,11 +108,35 @@ export class OccurrencesService {
 
     // Anything whose span touches the window. The scale comparison happens in
     // memory, since it is a property of the scale rather than of a row.
+    //
+    // Two separate branches, not one `from < end AND to > start` applied to
+    // every row alike — that single-branch version is nau#161: `to` bounds
+    // only the FIRST occurrence's own span (the schema's own comment on
+    // `recurrenceUntil` says so explicitly — "a habit placed on one day can
+    // recur for a year"), so treating it as the recurring row's lifetime
+    // excluded a `FREQ=DAILY` habit from any view once the calendar moved
+    // past its original creation-week `to`, regardless of the rule having
+    // no end. Confirmed live (2026-09-07): a habit created 2026-09-01 with
+    // `to: 2026-09-01T22:00` and no `recurrenceUntil` returned zero rows
+    // for `date=2026-09-07`, though `FREQ=DAILY` plainly still applies.
+    //
+    // A recurring row's real lifetime is bounded by `recurrenceUntil`
+    // instead (null = repeats indefinitely, matching the schema's own
+    // doc), so it only needs `from < end` (the rule can't have started
+    // after the view) and, when set, `recurrenceUntil > start` (the rule
+    // hadn't already ended before the view began) — `to` plays no part in
+    // whether a recurring row is even fetched.
     const plannings = await this.prisma.planning.findMany({
       where: {
         block: { workspaceId: query.workspaceId, deletedAt: null },
-        from: { lt: end },
-        to: { gt: start },
+        OR: [
+          { recurrence: null, from: { lt: end }, to: { gt: start } },
+          {
+            recurrence: { not: null },
+            from: { lt: end },
+            OR: [{ recurrenceUntil: null }, { recurrenceUntil: { gt: start } }],
+          },
+        ],
       },
       include: { overrides: true },
     });

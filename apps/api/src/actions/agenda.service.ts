@@ -7,6 +7,7 @@ import { KindRegistryService } from '../core/kinds/kind-registry.service';
 import {
   dayIn,
   gregorian,
+  localNow,
   overlaps,
   type Interval,
   type ResolveContext,
@@ -413,7 +414,19 @@ export class AgendaService {
       occurrenceAt: occurrence.occurrenceAt.toISOString(),
       effectiveAt: occurrence.effectiveAt.toISOString(),
       shownAt: shownAt.toISOString(),
-      day: (day?.interval.start ?? shownAt).toISOString().slice(0, 10),
+      // `periodAt` already resolves the correct calendar day in `ctx.timezone`
+      // — its own `.interval.start` IS local midnight of the intended day,
+      // and even `period.name` reads it correctly ("7 de septiembre de
+      // 2026"). The bug this line replaces was reading that correct instant
+      // back out with `.toISOString().slice(0, 10)`, which always renders in
+      // UTC: for any workspace east of UTC (Madrid, UTC+2 in September),
+      // local midnight is still the PREVIOUS day in UTC, so every occurrence
+      // was silently grouped one calendar day too early — confirmed live
+      // (nau#162, 2026-09-14): a Madrid-timezone occurrence at 14:37 local
+      // (12:37Z) came back tagged `day: "2026-09-06"` instead of "07".
+      // `localNow` reads the SAME instant back out in the SAME timezone it
+      // was resolved in, which is what actually keeps the two in agreement.
+      day: localNow(ctx.timezone, day?.interval.start ?? shownAt).format('YYYY-MM-DD'),
       moved: occurrence.moved,
       spansPeriod: occurrence.scale !== 'day',
       recurring: occurrence.recurring,

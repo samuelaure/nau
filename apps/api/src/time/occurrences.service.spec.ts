@@ -180,3 +180,94 @@ describe('OccurrencesService.inView — sub-period rollup', () => {
     expect(result[0]!.occurrenceCount).toBe(1);
   });
 });
+
+/**
+ * nau#161: the DB query's own `where` clause is what excluded a recurring
+ * planning whose `to` (the FIRST occurrence's own span, per the schema's
+ * own comment on `recurrenceUntil`) predates the view — regardless of the
+ * rule having no end. The tests above all mock `planningFindMany` to
+ * RETURN whatever the fixture wants, which proves `expand`/collapsing work
+ * correctly once a row reaches them, but can never catch a row that Prisma
+ * never returns in the first place. These assert on the query Prisma
+ * actually receives instead.
+ */
+describe('OccurrencesService.inView — the DB query itself (nau#161)', () => {
+  let service: OccurrencesService;
+  let planningFindMany: jest.Mock;
+
+  beforeEach(async () => {
+    planningFindMany = jest.fn().mockResolvedValue([]);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OccurrencesService,
+        { provide: PrismaService, useValue: { planning: { findMany: planningFindMany } } },
+        {
+          provide: WorkspaceTimeService,
+          useValue: {
+            resolveContext: jest.fn().mockResolvedValue({ timezone: 'UTC', config: { firstDayOfWeek: 1 } }),
+            registry_: () => new SystemRegistry([gregorian]),
+          },
+        },
+      ],
+    }).compile();
+
+    service = module.get(OccurrencesService);
+  });
+
+  const DAY_RANGE = { start: new Date('2026-09-07T00:00:00.000Z'), end: new Date('2026-09-08T00:00:00.000Z') };
+
+  it('a recurring row is never filtered by its own `to` — only `from` and, when set, `recurrenceUntil`', async () => {
+    await service.inView({ workspaceId: 'ws-1', range: DAY_RANGE, scale: 'day' });
+
+    const where = planningFindMany.mock.calls[0]![0].where;
+    // Regression shape: a single `{ from: {lt}, to: {gt} }` applied to
+    // every row alike is exactly what nau#161 was — asserting the query
+    // has a distinct branch for recurring rows, rather than asserting a
+    // resulting row count, is what actually pins the fix in place; a
+    // future edit that collapsed the two branches back into one would
+    // fail this even if it happened to still return the right rows for
+    // every case these fixtures cover.
+    const recurringBranch = where.OR.find((clause: Record<string, unknown>) => clause.recurrence !== null);
+    expect(recurringBranch).toMatchObject({
+      recurrence: { not: null },
+      from: { lt: DAY_RANGE.end },
+      OR: [{ recurrenceUntil: null }, { recurrenceUntil: { gt: DAY_RANGE.start } }],
+    });
+    expect(recurringBranch.to).toBeUndefined();
+  });
+
+  it('a one-off row keeps the original from/to filter — only recurring rows changed', async () => {
+    await service.inView({ workspaceId: 'ws-1', range: DAY_RANGE, scale: 'day' });
+
+    const where = planningFindMany.mock.calls[0]![0].where;
+    const oneOffBranch = where.OR.find((clause: Record<string, unknown>) => clause.recurrence === null);
+    expect(oneOffBranch).toEqual({
+      recurrence: null,
+      from: { lt: DAY_RANGE.end },
+      to: { gt: DAY_RANGE.start },
+    });
+  });
+
+  it('fetches a recurring row whose own `to` predates the view but has no recurrenceUntil — the exact nau#161 scenario', async () => {
+    // Mirrors the real dev-DB shape that surfaced this: a daily habit
+    // created 2026-09-01, `to` pinned to that first day's own span, no
+    // recurrenceUntil, viewed a week later.
+    planningFindMany.mockResolvedValue([
+      dayPlanning({
+        id: 'old-habit',
+        from: '2026-08-31T22:00:00.000Z',
+        to: '2026-09-01T22:00:00.000Z',
+        recurrence: 'FREQ=DAILY',
+      }),
+    ]);
+
+    const result = await service.inView({ workspaceId: 'ws-1', range: DAY_RANGE, scale: 'day' });
+
+    // Reaching `expand` at all is the fix — DAY_RANGE (Sept 7) is well past
+    // `to` (Sept 1), which is exactly the condition the old single-branch
+    // filter excluded on.
+    expect(result).toHaveLength(1);
+    expect(result[0]!.blockId).toBe('old-habit');
+  });
+});
