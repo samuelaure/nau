@@ -3,14 +3,15 @@ import '@testing-library/jest-dom'
 import { PeriodBlock } from './PeriodBlock'
 import { usePeriodAt } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
+import { ActionsDragProvider, type ActionsDragApi } from './actions-drag-context'
 
 jest.mock('@/core/periods/use-periods')
 jest.mock('@/core/identity/workspace-store')
 
 // ActionsListView is specced on its own (ActionsListView.spec.tsx) — this
 // isolates PeriodBlock's own logic (open/closed, drill-down, one level of
-// sub-periods) from the leaf list it mounts, same pattern
-// ActionsListView.spec.tsx uses for BlockEditor.
+// sub-periods, header-as-drop-target) from the leaf list it mounts, same
+// pattern ActionsListView.spec.tsx uses for BlockEditor.
 jest.mock('./ActionsListView', () => ({
   ActionsListView: ({ anchor, scale }: { anchor: Date; scale: string }) => (
     <div data-testid="actions-list-view">{`${scale}:${anchor.toISOString()}`}</div>
@@ -36,6 +37,25 @@ const makePeriod = (overrides: Partial<{
   ...overrides,
 })
 
+/**
+ * PeriodBlock now calls `useActionsDrag()` (for its own header's
+ * `useDroppable`), so every render needs a real provider — a plain no-op
+ * stub is enough since none of this file's own tests exercise a live drag,
+ * that's ActionsPeriodStream.spec.tsx's job (the header's own
+ * useDroppable, being real dnd-kit, needs no DndContext ancestor to render
+ * without throwing — confirmed empirically, dnd-kit's own context has
+ * built-in defaults).
+ */
+const renderBlock = (ui: React.ReactElement) => {
+  const api: ActionsDragApi = {
+    registerPeriod: jest.fn(),
+    unregisterPeriod: jest.fn(),
+    dropTarget: null,
+    dropIndicatorFor: () => null,
+  }
+  return render(<ActionsDragProvider value={api}>{ui}</ActionsDragProvider>)
+}
+
 describe('PeriodBlock', () => {
   beforeEach(() => {
     useActiveWorkspaceIdMock.mockReturnValue('ws-1')
@@ -46,13 +66,13 @@ describe('PeriodBlock', () => {
 
   it('renders nothing while the period has not resolved yet', () => {
     usePeriodAtMock.mockReturnValue({ data: undefined })
-    const { container } = render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    const { container } = renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(container).toBeEmptyDOMElement()
   })
 
   it('renders nothing when Time genuinely has no period at this anchor/scale', () => {
     usePeriodAtMock.mockReturnValue({ data: { period: null, timezone: 'UTC' } })
-    const { container } = render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    const { container } = renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -60,14 +80,14 @@ describe('PeriodBlock', () => {
     usePeriodAtMock.mockReturnValue({
       data: { period: makePeriod({ title: 'El encuentro' }), timezone: 'UTC' },
     })
-    render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(screen.getByText('1 de enero de 2026 · El encuentro')).toBeInTheDocument()
   })
 
   it('opens by default when the period is the one being lived now', () => {
     const now = new Date('2026-01-01T12:00:00.000Z')
     jest.useFakeTimers().setSystemTime(now)
-    render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(screen.getByTestId('actions-list-view')).toBeInTheDocument()
     jest.useRealTimers()
   })
@@ -83,11 +103,19 @@ describe('PeriodBlock', () => {
     const now = new Date('2026-01-01T12:00:00.000Z')
     jest.useFakeTimers().setSystemTime(now)
     usePeriodAtMock.mockReturnValue({ data: undefined })
-    const { rerender } = render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    const { rerender } = render(
+      <ActionsDragProvider value={{ registerPeriod: jest.fn(), unregisterPeriod: jest.fn(), dropTarget: null, dropIndicatorFor: () => null }}>
+        <PeriodBlock anchor={new Date('2026-01-01')} scale="day" />
+      </ActionsDragProvider>,
+    )
     expect(screen.queryByTestId('actions-list-view')).not.toBeInTheDocument()
 
     usePeriodAtMock.mockReturnValue({ data: { period: makePeriod(), timezone: 'UTC' } })
-    rerender(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    rerender(
+      <ActionsDragProvider value={{ registerPeriod: jest.fn(), unregisterPeriod: jest.fn(), dropTarget: null, dropIndicatorFor: () => null }}>
+        <PeriodBlock anchor={new Date('2026-01-01')} scale="day" />
+      </ActionsDragProvider>,
+    )
     expect(screen.getByTestId('actions-list-view')).toBeInTheDocument()
     jest.useRealTimers()
   })
@@ -95,7 +123,7 @@ describe('PeriodBlock', () => {
   it('stays closed by default for a period not being lived now', () => {
     const now = new Date('2026-03-01T12:00:00.000Z')
     jest.useFakeTimers().setSystemTime(now)
-    render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(screen.queryByTestId('actions-list-view')).not.toBeInTheDocument()
     jest.useRealTimers()
   })
@@ -104,7 +132,7 @@ describe('PeriodBlock', () => {
     const now = new Date('2099-01-01T00:00:00.000Z')
     jest.useFakeTimers().setSystemTime(now)
     usePeriodAtMock.mockReturnValue({ data: { period: makePeriod({ to: null }), timezone: 'UTC' } })
-    render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(screen.getByTestId('actions-list-view')).toBeInTheDocument()
     jest.useRealTimers()
   })
@@ -112,7 +140,7 @@ describe('PeriodBlock', () => {
   it('toggles open/closed on header click', () => {
     const now = new Date('2026-03-01T12:00:00.000Z')
     jest.useFakeTimers().setSystemTime(now)
-    render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(screen.queryByTestId('actions-list-view')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('1 de enero de 2026'))
@@ -128,27 +156,36 @@ describe('PeriodBlock', () => {
       data: { period: makePeriod({ scale: 'week' } as never), timezone: 'UTC' },
     })
     const anchor = new Date('2026-02-02T00:00:00.000Z')
-    render(<PeriodBlock anchor={anchor} scale="week" onDrillDown={jest.fn()} />)
+    renderBlock(<PeriodBlock anchor={anchor} scale="week" onDrillDown={jest.fn()} />)
     fireEvent.click(screen.getByText('1 de enero de 2026'))
     expect(screen.getByTestId('actions-list-view')).toHaveTextContent(`week:${anchor.toISOString()}`)
   })
 
   it('shows a drill-down button only when a child scale and a handler both exist', () => {
-    const { rerender } = render(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" onDrillDown={jest.fn()} />)
+    const { rerender } = renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" onDrillDown={jest.fn()} />)
     // 'day' has no declared child scale in Gregorian — no drill-down button.
     expect(screen.queryByTitle(/Ver por/)).not.toBeInTheDocument()
 
-    rerender(<PeriodBlock anchor={new Date('2026-01-01')} scale="month" onDrillDown={jest.fn()} />)
+    const api: ActionsDragApi = { registerPeriod: jest.fn(), unregisterPeriod: jest.fn(), dropTarget: null, dropIndicatorFor: () => null }
+    rerender(
+      <ActionsDragProvider value={api}>
+        <PeriodBlock anchor={new Date('2026-01-01')} scale="month" onDrillDown={jest.fn()} />
+      </ActionsDragProvider>,
+    )
     expect(screen.getByTitle('Ver por días')).toBeInTheDocument()
 
-    rerender(<PeriodBlock anchor={new Date('2026-01-01')} scale="month" />)
+    rerender(
+      <ActionsDragProvider value={api}>
+        <PeriodBlock anchor={new Date('2026-01-01')} scale="month" />
+      </ActionsDragProvider>,
+    )
     expect(screen.queryByTitle(/Ver por/)).not.toBeInTheDocument()
   })
 
   it('drilling down calls onDrillDown with this block\'s own anchor and its child scale', () => {
     const onDrillDown = jest.fn()
     const anchor = new Date('2026-05-01T00:00:00.000Z')
-    render(<PeriodBlock anchor={anchor} scale="month" onDrillDown={onDrillDown} />)
+    renderBlock(<PeriodBlock anchor={anchor} scale="month" onDrillDown={onDrillDown} />)
     fireEvent.click(screen.getByTitle('Ver por días'))
     expect(onDrillDown).toHaveBeenCalledWith(anchor, 'day')
   })
@@ -162,12 +199,20 @@ describe('PeriodBlock', () => {
         timezone: 'UTC',
       },
     })
-    render(<PeriodBlock anchor={new Date('2026-01-01')} scale="month" />)
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="month" />)
 
     expect(screen.queryAllByTestId('actions-list-view')).toHaveLength(1) // just this block's own list
     fireEvent.click(screen.getByText('Días'))
     // Expanding reveals sub-PeriodBlocks, each mounting its own ActionsListView.
     expect(screen.queryAllByTestId('actions-list-view').length).toBeGreaterThan(1)
     jest.useRealTimers()
+  })
+
+  it('the header carries a stable data-period-drop-id, matching the same key ActionsListView registers under', () => {
+    // ActionsPeriodStream's onDragStart snapshots this via
+    // document.querySelector('[data-period-drop-id="..."]') — the header's
+    // own equivalent of ActionRow's data-action-row-id.
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    expect(document.querySelector('[data-period-drop-id="period:day:2026-01-01"]')).toBeInTheDocument()
   })
 })

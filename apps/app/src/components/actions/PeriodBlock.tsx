@@ -1,14 +1,16 @@
 'use client'
 
 import * as React from 'react'
+import { useDroppable } from '@dnd-kit/core'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { usePeriodAt } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { stepDate } from '@/core/periods/scroll-window'
 import type { ScaleId } from '@nau/time'
-import { subGranularity } from '@/actions/periods'
+import { subGranularity, toKey } from '@/actions/periods'
 import { ActionsListView } from './ActionsListView'
+import { periodRowId, useActionsDrag } from './actions-drag-context'
 
 /**
  * One period, collapsible, holding whatever this period owns.
@@ -52,6 +54,21 @@ export function PeriodBlock({
   const period = data?.period ?? null
   const current = period ? isWithin(period.from, period.to, new Date()) : false
 
+  // Same key shape ActionsListView derives internally (`${scale}:${dateKey}`)
+  // — must match exactly, since this is how a dropped-onto header and the
+  // ActionsDragContext-registered list underneath it (when open) are
+  // recognized as the same period rather than two different ones.
+  const periodKey = `${scale}:${toKey(anchor)}`
+  const drag = useActionsDrag()
+  // The header itself is always a drop target — Samuel, 2026-09-07: "los
+  // bloques toggle de otros periodos deben ser drag-into targets también"
+  // — regardless of whether this block happens to be open. `useDroppable`,
+  // not `useSortable`: a header is never itself draggable, only a place to
+  // drop onto, so there is no `id` collision risk with any row even though
+  // both live in the same DndContext (`periodRowId` prefixes with
+  // `period:`, which no `blockId@occurrenceAt` row id can ever equal).
+  const { setNodeRef: setHeaderRef, isOver } = useDroppable({ id: periodRowId(periodKey) })
+
   // NOT `useState(current)` — tried first, and wrong. `usePeriodAt` resolves
   // asynchronously, so the very first render (before any network response)
   // always has `period === null` and therefore `current === false`;
@@ -87,11 +104,24 @@ export function PeriodBlock({
   return (
     <div>
       <div
+        ref={setHeaderRef}
+        // Read by ActionsPeriodStream's onDragStart to snapshot this
+        // header's own original rect — same purpose as ActionRow's
+        // `data-action-row-id`, and prefixed with `period:` for the same
+        // reason `periodRowId` exists: this id space can never collide
+        // with a row's `blockId@occurrenceAt`.
+        data-period-drop-id={periodRowId(periodKey)}
         className={cn(
           'flex w-full items-center gap-2 rounded-md transition-colors',
           current
             ? 'bg-emerald-50 ring-1 ring-emerald-300 dark:bg-emerald-900/20 dark:ring-emerald-700'
             : 'bg-gray-100 dark:bg-gray-800',
+          // Same visual language as ActionRow's own 'on' band (the row
+          // being dragged into) — a header being hovered during a drag
+          // reads exactly like a row does, so the two states of "drop
+          // here to place this in this period" look consistent whether the
+          // block happens to be open or closed.
+          isOver && 'bg-emerald-50 ring-2 ring-emerald-400 dark:bg-emerald-950/30 dark:ring-emerald-600',
         )}
       >
         <button onClick={() => setIsOpen((v) => !v)} className="flex flex-1 items-center gap-2 p-2 text-left">
