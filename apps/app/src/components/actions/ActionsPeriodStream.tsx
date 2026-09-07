@@ -13,15 +13,18 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { ChevronsUp, ChevronsDown } from 'lucide-react'
+import { ChevronsUp } from 'lucide-react'
 import type { ScaleId } from '@nau/time'
 import { anchorRun } from '@/core/periods/scroll-window'
 import { useUpsertPlanning } from '@/hooks/use-schedule-api'
 import { notify } from '@/core/notifications/notifications-store'
 import { PeriodBlock } from './PeriodBlock'
+import { GroupingColumn } from './GroupingColumn'
+import { superGranularity } from '@/actions/periods'
 import {
   ActionsDragProvider,
   periodRowId,
+  groupRowId,
   type ActionsDragApi,
   type RegisteredPeriod,
 } from './actions-drag-context'
@@ -31,10 +34,29 @@ import {
  * each independently collapsible, "Cargar más" at either end rather than
  * auto-loading scroll.
  *
- * That button-not-scroll choice is not a stylistic default: the legacy
- * `Dashboard.tsx` this replaces documents that an automatic scroll-to-load
- * already took down the API's rate limiter once in production, measured,
- * not hypothetical. Kept here rather than re-litigated.
+ * The button-not-scroll choice for the FUTURE direction (loading further
+ * ahead) is not a stylistic default: the legacy `Dashboard.tsx` this
+ * replaces documents that an automatic scroll-to-load already took down
+ * the API's rate limiter once in production, measured, not hypothetical.
+ * Kept here rather than re-litigated.
+ *
+ * The PAST direction (scrolling down toward older periods) is deliberately
+ * different — Samuel, 2026-09-07: "el revelar hacia arriba (periodos
+ * futuros) debe permanecer como está actualmente [con el botón]" but
+ * scrolling down should auto-load. This is a real asymmetry, not an
+ * oversight: scrolling down is the natural, high-frequency gesture reading
+ * a list top-to-bottom already uses — the browser default `wheel`/`touch`
+ * direction needs no extra intent from the person, whereas scrolling UP
+ * past the top to reach the future is not something scrolling naturally
+ * does at all (there's nothing above the fold to scroll into), so a
+ * click stays the deliberate, explicit trigger for that direction. An
+ * `IntersectionObserver` on a sentinel just above the past-side button
+ * drives the auto-load; the rate-limiter incident that ruled out
+ * auto-scroll for the legacy component was about *both* directions
+ * loading automatically without any user intent gating them at all — a
+ * single direction, gated by genuinely scrolling near the end, is a
+ * different risk profile, and per-load-still batches of 3 periods, same
+ * as the button always did.
  *
  * `scale` is stream-wide state, not per-block — drilling down from a
  * `PeriodBlock` (its `onDrillDown`) switches every block in the stream to
@@ -53,7 +75,26 @@ import {
  */
 export function ActionsPeriodStream() {
   const [scale, setScale] = React.useState<ScaleId>('day')
-  const [center, setCenter] = React.useState<Date>(new Date())
+  // NOT `useState(new Date())` — that was the real, pre-existing state
+  // here, and it was a latent hydration bug this pass's own `data-row-key`
+  // attribute (below) made visible for the first time: `new Date()`
+  // evaluates once during SSR and again during client hydration, and the
+  // two calls land milliseconds apart. Nothing rendered that difference
+  // literally into the DOM before — `center` only ever fed date
+  // arithmetic — so React never had grounds to complain, but the moment an
+  // anchor's own `toISOString()` (which includes milliseconds) became a
+  // real DOM attribute, the mismatch surfaced as
+  // "Warning: Prop `data-row-key` did not match. Server: ...45.894Z
+  // Client: ...46.270Z" — confirmed live in the browser (Playwright).
+  // Truncating to local midnight removes the millisecond (and second,
+  // minute, hour) instability: "today" as a CALENDAR DATE is stable
+  // within the same day regardless of the exact instant either render
+  // pass happens to run at, which is the only precision anything here
+  // (anchorRun's own day/week/month stepping) actually needs.
+  const [center, setCenter] = React.useState<Date>(() => {
+    const now = new Date()
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  })
   const [past, setPast] = React.useState(3)
   const [future, setFuture] = React.useState(1)
 
@@ -61,6 +102,80 @@ export function ActionsPeriodStream() {
     () => anchorRun(scale, past, future, center),
     [scale, past, future, center],
   )
+
+  // The coarser scale that visually groups the current one (day→week
+  // today) — `null` for a scale with no such grouping declared
+  // (`superGranularity`'s own table, Gregorian-only and explicit, per its
+  // file comment). `GroupingColumn` only ever mounts when this is
+  // non-null, so drilling down/up through scales with no grouping
+  // (month, quarter, …) simply shows no column rather than an empty one.
+  const groupScale = superGranularity(scale)
+
+  // Each visible PeriodBlock's own rendered height (including the gap
+  // below it), keyed by its anchor's ISO string — measured live via
+  // ResizeObserver rather than assumed uniform, since an open block with
+  // many actions is taller than a closed one or an empty day.
+  // GroupingColumn sums these per group so its own bracket lines up with
+  // the real DOM, not a guessed row height.
+  const [rowHeights, setRowHeights] = React.useState<Map<string, number>>(new Map())
+  const rowRefs = React.useRef<Map<string, HTMLDivElement>>(new Map())
+  const setRowRef = React.useCallback((key: string) => (node: HTMLDivElement | null) => {
+    if (node) rowRefs.current.set(key, node)
+    else rowRefs.current.delete(key)
+  }, [])
+
+  React.useEffect(() => {
+    if (!groupScale) return // nothing to measure for — no column will render
+    const observer = new ResizeObserver((entries) => {
+      setRowHeights((prev) => {
+        const next = new Map(prev)
+        for (const entry of entries) {
+          const key = (entry.target as HTMLElement).dataset.rowKey
+          if (key) next.set(key, entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height)
+        }
+        return next
+      })
+    })
+    for (const node of Array.from(rowRefs.current.values())) observer.observe(node)
+    return () => observer.disconnect()
+    // Re-observes whenever the set of visible anchors changes (new nodes
+    // mounted by "Cargar más"/scroll) — `anchors` itself, not `rowRefs`
+    // (a ref, doesn't trigger this effect on its own), is the right
+    // dependency for "the visible set changed".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupScale, anchors])
+
+  // The gap (space-y-3, 0.75rem = 12px) between consecutive blocks is not
+  // part of any single block's own measured height, but IS part of the
+  // vertical space a group's bracket must span to visually reach from
+  // its first day's top to its last day's bottom. Added once per block
+  // except the very last, matching how many gaps actually separate N
+  // stacked blocks (N-1).
+  const ROW_GAP_PX = 12
+  const rowHeightsForGroups = React.useMemo(
+    () => anchors.map((a, i) => (rowHeights.get(a.toISOString()) ?? 0) + (i < anchors.length - 1 ? ROW_GAP_PX : 0)),
+    [anchors, rowHeights],
+  )
+
+  // A sentinel just before the end of the list — entering the viewport
+  // means the person scrolled near the bottom, which auto-extends `past`
+  // by the same batch size (3) the button always used. `rootMargin`
+  // pre-triggers a bit before the sentinel is literally on screen so the
+  // next batch is already rendering by the time someone reaches it,
+  // rather than a visible pop-in at the exact bottom edge.
+  const pastSentinelRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    const node = pastSentinelRef.current
+    if (!node) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) setPast((p) => p + 3)
+      },
+      { rootMargin: '400px 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
 
   const handleDrillDown = (anchor: Date, childScale: ScaleId) => {
     setScale(childScale)
@@ -201,8 +316,11 @@ export function ActionsPeriodStream() {
       return
     }
     const overId = String(over.id)
-    const isHeader = overId.startsWith('period:')
-    if (!isHeader && origin.forbidden.has(blockIdOf(overId))) {
+    // Neither a period's own header nor a coarser-scale group block
+    // (GroupingColumn's own week-block, say) has an above/below — both
+    // are "plan it here", never "reorder relative to this row".
+    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:')
+    if (!isPlainDropTarget && origin.forbidden.has(blockIdOf(overId))) {
       setDropTarget(null)
       return
     }
@@ -214,11 +332,11 @@ export function ActionsPeriodStream() {
       return
     }
 
-    // A header has no above/below — there is nothing to reorder relative
-    // to, only "place it in this period". Always reads as 'on', matching
+    // No above/below for either kind — there is nothing to reorder
+    // relative to, only "place it here". Always reads as 'on', matching
     // the same highlight ActionRow already uses for "this becomes its new
     // home"/parent.
-    if (isHeader) {
+    if (isPlainDropTarget) {
       setDropTarget({ overId, band: 'on' })
       return
     }
@@ -264,18 +382,29 @@ export function ActionsPeriodStream() {
     if (!over || active.id === over.id || !resolvedDropTarget || !origin) return
 
     const overId = String(over.id)
+    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:')
     // Defense in depth, not the primary guard — onDragMove already
     // withholds `dropTarget` for a forbidden row. Kept anyway: a rule
     // serious enough to make "a whole group disappeared" (the real
     // incident this class of guard exists for, ActionsListView's own
     // history) must not depend solely on intermediate frame state.
-    if (!overId.startsWith('period:') && origin.forbidden.has(blockIdOf(overId))) return
+    if (!isPlainDropTarget && origin.forbidden.has(blockIdOf(overId))) return
 
     const homePeriod = periodsRef.current.get(origin.periodKey)
     if (!homePeriod) return
 
-    if (overId.startsWith('period:')) {
-      replan(homePeriod, origin.blockId, overId.slice('period:'.length))
+    if (isPlainDropTarget) {
+      // Both prefixes carry the exact same `${scale}:${dateKey}` shape
+      // after stripping — a group block's own id (`groupRowId`) and a
+      // period header's (`periodRowId`) differ only in prefix, not
+      // structure, precisely so `replan` (which only ever parses that
+      // shape) needs no branch between them. Neither a group nor a closed
+      // header is ever a `RegisteredPeriod` (groups never register at
+      // all; only an OPEN ActionsListView does), so `replan`'s own
+      // `periodsRef.current.get(...)` miss and fall through to
+      // `splitPeriodKey` is the expected, correct path for both.
+      const targetKey = overId.startsWith('group:') ? overId.slice('group:'.length) : overId.slice('period:'.length)
+      replan(homePeriod, origin.blockId, targetKey)
       return
     }
 
@@ -397,30 +526,75 @@ export function ActionsPeriodStream() {
         onDragEnd={onDragEnd}
       >
         <SortableContext items={sortableIds} strategy={sortingStrategy}>
-          <div className="mx-auto max-w-3xl space-y-3">
-            <div className="flex justify-center">
-              <button
-                onClick={() => setFuture((f) => f + 3)}
-                className="flex items-center gap-1 rounded-md px-3 py-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
-              >
-                <ChevronsUp className="h-3.5 w-3.5" />
-                Cargar más
-              </button>
+          {/*
+            Three-zone layout so the existing centered column (middle)
+            never moves when the group column (left) appears — Samuel was
+            explicit about this:
+              ------{______}------          before
+              ----||-{______}------          after (wanted)
+              ------||-{______}------        after (NOT wanted — shifts the centered block)
+            `flex-1` on both the left wrapper and the right spacer keeps
+            them equal width, so the middle column's own `max-w-3xl` stays
+            centered on the viewport exactly as it was — the left wrapper
+            just gives GroupingColumn a right-aligned place to sit inside
+            what used to be empty margin, and the matching spacer on the
+            right is what keeps the arithmetic symmetric. When there's no
+            groupScale for the current scale, the left wrapper renders
+            empty and the layout is pixel-identical to before this change.
+          */}
+          <div className="flex">
+            {/* justify-end with no padding of its own — a first cut used
+                `pr-3` here, and it broke the very centering this layout
+                exists to preserve: confirmed live (Playwright, real
+                bounding rects) that padding INSIDE a `flex-1` widens that
+                item's own min-content floor once its child has non-zero
+                intrinsic width (GroupingColumn's `w-8` blocks), so the
+                left zone measured 198px against the right spacer's
+                186px — a 12px drift, exactly the padding. The gap instead
+                lives on GroupingColumn's own right edge (`mr-3`, below),
+                which affects only where its content sits inside this
+                zone, never this zone's own flex-basis math. */}
+            <div className="flex flex-1 justify-end">
+              {groupScale && (
+                <GroupingColumn
+                  anchors={anchors}
+                  scale={scale}
+                  groupScale={groupScale}
+                  rowHeights={rowHeightsForGroups}
+                  onNavigate={handleDrillDown}
+                />
+              )}
             </div>
 
-            {anchors.map((anchor) => (
-              <PeriodBlock key={`${scale}:${anchor.toISOString()}`} anchor={anchor} scale={scale} onDrillDown={handleDrillDown} />
-            ))}
+            <div className="w-full max-w-3xl shrink-0 space-y-3">
+              <div className="flex justify-center">
+                <button
+                  onClick={() => setFuture((f) => f + 3)}
+                  className="flex items-center gap-1 rounded-md px-3 py-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
+                >
+                  <ChevronsUp className="h-3.5 w-3.5" />
+                  Cargar más
+                </button>
+              </div>
 
-            <div className="flex justify-center">
-              <button
-                onClick={() => setPast((p) => p + 3)}
-                className="flex items-center gap-1 rounded-md px-3 py-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
-              >
-                <ChevronsDown className="h-3.5 w-3.5" />
-                Cargar más
-              </button>
+              {anchors.map((anchor) => (
+                <div key={`${scale}:${anchor.toISOString()}`} ref={setRowRef(anchor.toISOString())} data-row-key={anchor.toISOString()}>
+                  <PeriodBlock anchor={anchor} scale={scale} onDrillDown={handleDrillDown} />
+                </div>
+              ))}
+
+              {/* No button here — the past direction auto-loads on scroll
+                  (this file's own comment above explains the asymmetry with
+                  the future direction's button). The sentinel itself is
+                  invisible; a small loading hint fills its place instead so
+                  there's still a signal something is about to happen for
+                  someone scrolling fast. */}
+              <div ref={pastSentinelRef} className="flex justify-center py-2 text-xs text-gray-400">
+                Cargando más…
+              </div>
             </div>
+
+            <div className="flex-1" aria-hidden />
           </div>
         </SortableContext>
       </DndContext>

@@ -10,7 +10,7 @@ import {
   useGetActionItems,
 } from '@/actions/use-action-items'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { usePeriodAt } from '@/core/periods/use-periods'
+import { usePeriodAt, usePeriodsIn } from '@/core/periods/use-periods'
 import { notify } from '@/core/notifications/notifications-store'
 
 jest.mock('@/hooks/use-agenda-api')
@@ -43,6 +43,7 @@ const useDeleteActionItemMock = useDeleteActionItem as jest.Mock
 const useGetActionItemsMock = useGetActionItems as jest.Mock
 const useActiveWorkspaceIdMock = useActiveWorkspaceId as jest.Mock
 const usePeriodAtMock = usePeriodAt as jest.Mock
+const usePeriodsInMock = usePeriodsIn as jest.Mock
 const notifyMock = notify as jest.Mock
 
 const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
@@ -117,6 +118,40 @@ jest.mock('@dnd-kit/sortable', () => {
   }
 })
 
+// JSDOM has no ResizeObserver — ActionsPeriodStream's own row-height
+// measurement (for GroupingColumn's bracket) needs one to mount without
+// throwing. A no-op stand-in is enough here: this file's own tests never
+// assert on measured pixel heights (GroupingColumn.spec.tsx does, with
+// its own more targeted mock), only that the stream itself renders and
+// drags correctly.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+;(global as any).ResizeObserver = ResizeObserverStub
+
+// Same reasoning as ResizeObserver above — JSDOM has no
+// IntersectionObserver either, and ActionsPeriodStream's own scroll-down
+// auto-load (nau#, 2026-09-07) needs one to mount. The callback is
+// captured (not just no-op'd) so the dedicated auto-load test below can
+// fire it directly — real IntersectionObserver has no test-friendly way
+// to simulate an actual scroll intersection in JSDOM, so driving the
+// captured callback is this file's equivalent of ActionsListView's own
+// "capture the real dnd-kit handlers and invoke them directly" pattern
+// (see its own historical comment on why: no first-party test utility
+// exists for either).
+let capturedIntersectionCallback: IntersectionObserverCallback | null = null
+class IntersectionObserverStub {
+  constructor(callback: IntersectionObserverCallback) {
+    capturedIntersectionCallback = callback
+  }
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+;(global as any).IntersectionObserver = IntersectionObserverStub
+
 describe('ActionsPeriodStream', () => {
   let setCompletionMutate: jest.Mock
   let reorderMutate: jest.Mock
@@ -129,7 +164,19 @@ describe('ActionsPeriodStream', () => {
   let agendaByDay: Map<string, AgendaItem[]>
 
   beforeEach(() => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-06-15T12:00:00.000Z'))
+    // Local noon on 2026-06-15, not a fixed UTC instant — ActionsPeriodStream's
+    // own `center` now truncates `new Date()` to LOCAL midnight (its own
+    // comment explains why: a real hydration bug this file's new
+    // `data-row-key` attribute made visible). A fixed UTC instant would
+    // truncate to a different calendar day depending on which timezone the
+    // test runs in (confirmed: Europe/Madrid in June is UTC+2, so
+    // '2026-06-15T12:00:00.000Z' is 14:00 *local*, truncating correctly to
+    // the 15th there, but a UTC-negative timezone would land on the 14th
+    // instead) — constructing from local Y/M/D fields keeps every anchor
+    // this whole file asserts on (`2026-06-15`, `2026-06-16`, …)
+    // timezone-independent.
+    const localNoon = new Date(2026, 5, 15, 12, 0, 0)
+    jest.useFakeTimers().setSystemTime(localNoon)
 
     setCompletionMutate = jest.fn()
     reorderMutate = jest.fn()
@@ -158,10 +205,30 @@ describe('ActionsPeriodStream', () => {
     })
     const periodCache = new Map<string, ReturnType<typeof makePeriod>>()
     usePeriodAtMock.mockImplementation(({ at }: { at: string }) => {
-      const dateKey = at.slice(0, 10)
+      // NOT `at.slice(0, 10)` — `at` is `anchor.toISOString()`, always UTC,
+      // while `PeriodBlock`'s own `periodKey` (and every header/list this
+      // file asserts against) is built from `toKey(anchor)`, which reads
+      // LOCAL date fields. Slicing the UTC string silently named a
+      // different calendar day whenever local time is ahead of UTC (this
+      // repo runs in Europe/Madrid, UTC+2 in June — 22:00 UTC is already
+      // the next day locally), which is exactly the mismatch a live
+      // "fireEvent.click(screen.getByText('2026-06-16'))" surfaced: the
+      // header rendered under `period:day:2026-06-16` (the real, correct
+      // periodKey) while its own visible label still read "2026-06-15"
+      // (this mock's wrong one). Parsing local Y/M/D from `at` — the same
+      // fields `toKey` itself reads — keeps the mock's label and the real
+      // component's key in agreement.
+      const d = new Date(at)
+      const pad = (n: number) => String(n).padStart(2, '0')
+      const dateKey = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
       if (!periodCache.has(dateKey)) periodCache.set(dateKey, makePeriod(dateKey))
       return { data: { period: periodCache.get(dateKey), timezone: 'UTC' } }
     })
+    // GroupingColumn's own usePeriodsIn — empty by default (no groups
+    // rendered) since none of the drag/reorder tests in this file exercise
+    // the grouping column itself; GroupingColumn.spec.tsx covers its own
+    // behavior in isolation.
+    usePeriodsInMock.mockReturnValue({ data: { periods: [], timezone: 'UTC' } })
     useSetCompletionMock.mockReturnValue({ mutate: setCompletionMutate })
     useReorderAgendaMock.mockReturnValue({ mutate: reorderMutate, mutateAsync: reorderMutateAsync })
     useUpsertPlanningMock.mockReturnValue({ mutate: upsertPlanningMutate, mutateAsync: jest.fn().mockResolvedValue({}) })
@@ -181,6 +248,38 @@ describe('ActionsPeriodStream', () => {
   it('renders one block per anchor in the initial window', () => {
     render(<ActionsPeriodStream />)
     expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(4) // 1 future + 3 counting today backward, per ActionsPeriodStream.tsx's own anchorRun call
+  })
+
+  it('there is no "Cargar más" button for the past direction — it auto-loads on scroll instead', () => {
+    // Samuel, 2026-09-07: "el revelar hacia arriba (periodos futuros) debe
+    // permanecer como está actualmente [con el botón]" — only the future
+    // direction keeps a button.
+    render(<ActionsPeriodStream />)
+    expect(screen.getAllByText('Cargar más')).toHaveLength(1)
+  })
+
+  it('scrolling near the end (the sentinel entering view) auto-extends the past window, without a click', () => {
+    render(<ActionsPeriodStream />)
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(4)
+
+    act(() => {
+      capturedIntersectionCallback!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
+    })
+    // past 3 -> 6, future unchanged at 1: 1 + 6 = 7
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(7)
+  })
+
+  it('the future-direction button still requires an explicit click — scrolling alone does not extend it', () => {
+    render(<ActionsPeriodStream />)
+    act(() => {
+      capturedIntersectionCallback!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
+    })
+    // Only `past` moved (3 -> 6); `future` stayed at 1 — confirmed by
+    // comparing against clicking the button, which is the only other way
+    // this count changes.
+    const beforeButtonClick = document.querySelectorAll('[data-period-drop-id]').length
+    fireEvent.click(screen.getByText('Cargar más'))
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBeGreaterThan(beforeButtonClick)
   })
 
   describe('same-period drag (unchanged behavior, now routed through the shared context)', () => {
@@ -401,12 +500,15 @@ describe('ActionsPeriodStream', () => {
       act(() => capturedHandlers!.onDragMove(event))
       act(() => capturedHandlers!.onDragEnd(event))
 
-      // stepDate advances from `center` (the fake-timers instant,
-      // 2026-06-15T12:00:00.000Z) preserving its time-of-day, not
-      // midnight — anchorRun/stepDate are pure date arithmetic with no
-      // opinion on what hour a period "starts" at.
+      // stepDate advances from `center` (LOCAL midnight of 2026-06-15,
+      // per ActionsPeriodStream's own hydration-safe initializer — see
+      // its file comment), preserving that time-of-day, not shifting to
+      // UTC midnight — anchorRun/stepDate are pure date arithmetic with
+      // no opinion on what hour a period "starts" at. Local midnight of
+      // the 15th, one day forward, is 2026-06-15T22:00:00.000Z in UTC
+      // (Europe/Madrid is UTC+2 in June).
       expect(upsertPlanningMutate).toHaveBeenCalledWith(
-        expect.objectContaining({ blockId: 'today-item', scale: 'day', anchor: '2026-06-16T12:00:00.000Z' }),
+        expect.objectContaining({ blockId: 'today-item', scale: 'day', anchor: '2026-06-15T22:00:00.000Z' }),
         expect.anything(),
       )
     })

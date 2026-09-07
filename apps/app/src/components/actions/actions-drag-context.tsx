@@ -57,6 +57,17 @@ export function periodRowId(key: string): string {
   return `period:${key}`
 }
 
+/**
+ * The stable id a coarser-scale GROUPING block (the vertical week-column
+ * next to a run of day blocks, `GroupingColumn.tsx`) uses as a drop
+ * target — a distinct prefix from `periodRowId` so both spaces can be
+ * distinguished by a plain string check (`startsWith`) without a lookup,
+ * same reasoning as `period:` vs. a bare `blockId@occurrenceAt`.
+ */
+export function groupRowId(key: string): string {
+  return `group:${key}`
+}
+
 export interface ActionsDragApi {
   registerPeriod: (period: RegisteredPeriod) => void
   unregisterPeriod: (key: string) => void

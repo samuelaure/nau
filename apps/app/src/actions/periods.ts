@@ -95,6 +95,36 @@ export function subGranularity(granularity: Granularity): Granularity | null {
 }
 
 /**
+ * The coarser scale that visually GROUPS a run of periods at this scale —
+ * the inverse direction of `subGranularity` above, and a genuinely
+ * different question from it. `subGranularity('month')` asks "what do I
+ * expand a month INTO"; this asks "what wider period do several days
+ * belong UNDER" (`PeriodStreamGroups`' own vertical week-column, Samuel
+ * 2026-09-07: "colocar los periodos superiores a la izquierda... bloques
+ * de semanas que abarquen sus días").
+ *
+ * Reads `Scale.parent` directly (not reversed, unlike `subGranularity`) —
+ * `week` is the one Gregorian scale that famously has NO declared parent
+ * (crosses month boundaries), so `week`'s own case has to be a real
+ * one-off table entry rather than derived from the contract even in this
+ * direction. `month.parent === 'quarter'` IS already the correct answer
+ * for month→quarter grouping, so this table only needs to cover the gaps
+ * `Scale.parent` itself leaves — today just `day → week`. Extending this
+ * to a second table level (e.g. week → month, for Samuel's own "quizá 3
+ * niveles" — grouping visible WEEKS under MONTH blocks once day→week is
+ * validated) is adding one more entry here, not a redesign — the caller
+ * (`PeriodStreamGroups`) already asks "what scale groups the CURRENT one"
+ * generically, with no assumption baked in about which scale that is.
+ */
+const GREGORIAN_GROUPING: Partial<Record<Granularity, Granularity>> = {
+  day: 'week',
+}
+
+export function superGranularity(granularity: Granularity): Granularity | null {
+  return GREGORIAN_GROUPING[granularity] ?? null
+}
+
+/**
  * A server-resolved period, reshaped into a `PeriodSlot`.
  *
  * The server is the source of truth for where a period starts and ends — see
