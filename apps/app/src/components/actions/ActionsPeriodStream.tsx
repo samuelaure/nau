@@ -19,7 +19,7 @@ import { anchorRun } from '@/core/periods/scroll-window'
 import { useUpsertPlanning } from '@/hooks/use-schedule-api'
 import { notify } from '@/core/notifications/notifications-store'
 import { PeriodBlock } from './PeriodBlock'
-import { GroupingColumn } from './GroupingColumn'
+import { GroupingColumn, ROW_GAP_PX } from './GroupingColumn'
 import { superGranularity } from '@/actions/periods'
 import {
   ActionsDragProvider,
@@ -124,6 +124,21 @@ export function ActionsPeriodStream() {
     else rowRefs.current.delete(key)
   }, [])
 
+  // The future-direction "Cargar más" button sits ABOVE the first
+  // PeriodBlock, inside the same `space-y-3` column GroupingColumn is
+  // meant to bracket — but GroupingColumn itself starts flush with its
+  // first GroupBlock, with nothing occupying that same vertical space on
+  // its own side. Measured live (Playwright): a real, constant 36px
+  // offset (24px button + 12px space-y-3 gap) between the first group
+  // block's own top and the first PeriodBlock's own top — confirmed as
+  // exactly Samuel's alignment requirement being violated (2026-09-07:
+  // "el top... alineados con el top... del primer... sub-periodo"). This
+  // key ('__future_button__') rides the SAME ResizeObserver as every row
+  // below, rather than a second one, so it and every row height come from
+  // one consistent measurement pass.
+  const FUTURE_BUTTON_KEY = '__future_button__'
+  const futureButtonRef = React.useRef<HTMLDivElement>(null)
+
   React.useEffect(() => {
     if (!groupScale) return // nothing to measure for — no column will render
     const observer = new ResizeObserver((entries) => {
@@ -137,6 +152,7 @@ export function ActionsPeriodStream() {
       })
     })
     for (const node of Array.from(rowRefs.current.values())) observer.observe(node)
+    if (futureButtonRef.current) observer.observe(futureButtonRef.current)
     return () => observer.disconnect()
     // Re-observes whenever the set of visible anchors changes (new nodes
     // mounted by "Cargar más"/scroll) — `anchors` itself, not `rowRefs`
@@ -145,36 +161,68 @@ export function ActionsPeriodStream() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupScale, anchors])
 
-  // The gap (space-y-3, 0.75rem = 12px) between consecutive blocks is not
-  // part of any single block's own measured height, but IS part of the
-  // vertical space a group's bracket must span to visually reach from
-  // its first day's top to its last day's bottom. Added once per block
-  // except the very last, matching how many gaps actually separate N
-  // stacked blocks (N-1).
-  const ROW_GAP_PX = 12
-  const rowHeightsForGroups = React.useMemo(
-    () => anchors.map((a, i) => (rowHeights.get(a.toISOString()) ?? 0) + (i < anchors.length - 1 ? ROW_GAP_PX : 0)),
+  // The gap between the button and the first PeriodBlock is real
+  // vertical space too (same space-y-3 rhythm as every other gap in this
+  // column), so it's added once here, same as `(count - 1) * ROW_GAP_PX`
+  // is added between rows within one group in GroupingColumn itself.
+  const topOffsetPx = groupScale ? (rowHeights.get(FUTURE_BUTTON_KEY) ?? 0) + ROW_GAP_PX : 0
+
+  // Each anchor's own PURE measured height — the `space-y-3` gap between
+  // rows is handled separately by GroupingColumn itself (below), which
+  // knows which anchors share a group and which don't. A first cut added
+  // the gap here uniformly (once per anchor except the stream's very
+  // last), and it broke exactly the alignment Samuel asked for
+  // (2026-09-07: "el top y el bottom de este elemento vertical [deben
+  // estar] alineados con el top y el bottom del primer y último
+  // sub-periodo") — a group's own bottom edge included the gap toward
+  // the FOLLOWING group's first day, extending it 12px past where its
+  // own last day actually ends, confirmed live (Playwright) as a small,
+  // cumulative vertical drift that grew with each group. The gap
+  // genuinely belongs between rows within one group (there IS a real
+  // 12px of empty space there to bracket) but never at a group's own
+  // trailing edge, which is GroupingColumn's call to make since only it
+  // knows where one group ends and the next begins — this array stays
+  // gap-free and lets it add exactly `(count - 1) * ROW_GAP_PX` per
+  // group instead.
+  const pureRowHeights = React.useMemo(
+    () => anchors.map((a) => rowHeights.get(a.toISOString()) ?? 0),
     [anchors, rowHeights],
   )
 
-  // A sentinel just before the end of the list — entering the viewport
-  // means the person scrolled near the bottom, which auto-extends `past`
-  // by the same batch size (3) the button always used. `rootMargin`
-  // pre-triggers a bit before the sentinel is literally on screen so the
-  // next batch is already rendering by the time someone reaches it,
-  // rather than a visible pop-in at the exact bottom edge.
-  const pastSentinelRef = React.useRef<HTMLDivElement>(null)
+  // A `scroll` listener on the real scroll container, not
+  // IntersectionObserver — tried first (with a sentinel + `root:
+  // data-app-shell-main`), and it never fired a second time no matter how
+  // far the real content grew or how much was scrolled, confirmed by
+  // instrumenting the browser's own IntersectionObserver constructor and
+  // callback directly. The callback fired exactly once, at mount, and the
+  // `rootBounds` it reported (`top: -36`) suggested the intersection root
+  // actually being used didn't cleanly correspond to `<main>`'s own
+  // scrolling client rect the way a nested `overflow-hidden` ancestor
+  // (AppShell's `<div className="flex flex-1 overflow-hidden pt-16">`,
+  // the immediate parent of `<main>`) would predict — several rootMargin
+  // values and both StrictMode settings were tried and none produced a
+  // second callback. Rather than keep chasing IntersectionObserver's
+  // specific interaction with that nested layout, a plain scroll listener
+  // measuring `scrollTop + clientHeight` against `scrollHeight` is the
+  // same "near the end" condition with no observer-root ambiguity at all
+  // — it reads the one DOM node's own scroll state directly.
   React.useEffect(() => {
-    const node = pastSentinelRef.current
-    if (!node) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) setPast((p) => p + 3)
-      },
-      { rootMargin: '400px 0px' },
-    )
-    observer.observe(node)
-    return () => observer.disconnect()
+    const scrollRoot = document.querySelector('[data-app-shell-main]') as HTMLElement | null
+    if (!scrollRoot) return
+    // 200px before the literal bottom — the same "pre-trigger a little
+    // early" intent the sentinel + rootMargin approach had, just measured
+    // directly instead of through an intersection calculation.
+    const NEAR_BOTTOM_PX = 200
+    const onScroll = () => {
+      const distanceFromBottom = scrollRoot.scrollHeight - scrollRoot.scrollTop - scrollRoot.clientHeight
+      if (distanceFromBottom <= NEAR_BOTTOM_PX) setPast((p) => p + 3)
+    }
+    scrollRoot.addEventListener('scroll', onScroll, { passive: true })
+    // Also check once at mount — a short initial list can already be
+    // "near the bottom" (there's nothing to scroll yet), matching the
+    // sentinel approach's own mount-time trigger for that case.
+    onScroll()
+    return () => scrollRoot.removeEventListener('scroll', onScroll)
   }, [])
 
   const handleDrillDown = (anchor: Date, childScale: ScaleId) => {
@@ -556,18 +604,27 @@ export function ActionsPeriodStream() {
                 zone, never this zone's own flex-basis math. */}
             <div className="flex flex-1 justify-end">
               {groupScale && (
-                <GroupingColumn
-                  anchors={anchors}
-                  scale={scale}
-                  groupScale={groupScale}
-                  rowHeights={rowHeightsForGroups}
-                  onNavigate={handleDrillDown}
-                />
+                // marginTop pushes the whole column down past the
+                // "Cargar más" button's own real height + gap — see this
+                // file's own comment on `topOffsetPx` for why that space
+                // exists on the centered column's side but had nothing
+                // equivalent here before this fix, confirmed live
+                // (Playwright) as a constant 36px misalignment between a
+                // group block's own top and its first day's actual top.
+                <div style={{ marginTop: `${topOffsetPx}px` }}>
+                  <GroupingColumn
+                    anchors={anchors}
+                    scale={scale}
+                    groupScale={groupScale}
+                    rowHeights={pureRowHeights}
+                    onNavigate={handleDrillDown}
+                  />
+                </div>
               )}
             </div>
 
             <div className="w-full max-w-3xl shrink-0 space-y-3">
-              <div className="flex justify-center">
+              <div ref={futureButtonRef} className="flex justify-center" data-row-key={FUTURE_BUTTON_KEY}>
                 <button
                   onClick={() => setFuture((f) => f + 3)}
                   className="flex items-center gap-1 rounded-md px-3 py-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
@@ -584,12 +641,13 @@ export function ActionsPeriodStream() {
               ))}
 
               {/* No button here — the past direction auto-loads on scroll
-                  (this file's own comment above explains the asymmetry with
-                  the future direction's button). The sentinel itself is
-                  invisible; a small loading hint fills its place instead so
-                  there's still a signal something is about to happen for
-                  someone scrolling fast. */}
-              <div ref={pastSentinelRef} className="flex justify-center py-2 text-xs text-gray-400">
+                  (this file's own comment above the scroll listener
+                  explains the asymmetry with the future direction's
+                  button). This is now a plain loading hint, not a
+                  measured sentinel — the scroll listener reads
+                  `<main>`'s own scrollTop/scrollHeight directly, so it
+                  needs no DOM node of its own to observe. */}
+              <div className="flex justify-center py-2 text-xs text-gray-400">
                 Cargando más…
               </div>
             </div>

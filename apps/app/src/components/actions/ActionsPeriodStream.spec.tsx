@@ -131,26 +131,17 @@ class ResizeObserverStub {
 }
 ;(global as any).ResizeObserver = ResizeObserverStub
 
-// Same reasoning as ResizeObserver above — JSDOM has no
-// IntersectionObserver either, and ActionsPeriodStream's own scroll-down
-// auto-load (nau#, 2026-09-07) needs one to mount. The callback is
-// captured (not just no-op'd) so the dedicated auto-load test below can
-// fire it directly — real IntersectionObserver has no test-friendly way
-// to simulate an actual scroll intersection in JSDOM, so driving the
-// captured callback is this file's equivalent of ActionsListView's own
-// "capture the real dnd-kit handlers and invoke them directly" pattern
-// (see its own historical comment on why: no first-party test utility
-// exists for either).
-let capturedIntersectionCallback: IntersectionObserverCallback | null = null
-class IntersectionObserverStub {
-  constructor(callback: IntersectionObserverCallback) {
-    capturedIntersectionCallback = callback
-  }
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-;(global as any).IntersectionObserver = IntersectionObserverStub
+// ActionsPeriodStream's own scroll-down auto-load (nau#, 2026-09-07) reads
+// `[data-app-shell-main]`'s real scrollTop/scrollHeight/clientHeight via a
+// plain `scroll` listener — NOT IntersectionObserver, which was tried
+// first and never fired a second callback against this app's real nested
+// layout no matter how far the content grew or how much was scrolled
+// (confirmed live by instrumenting the browser's own constructor and
+// callback). A `scroll` event is trivial to simulate for real in JSDOM
+// (fireEvent.scroll after stubbing the three scroll geometry properties,
+// which JSDOM itself always reports as 0), so this file drives the actual
+// mechanism instead of capturing and manually invoking an internal
+// callback the way the retired IntersectionObserver approach needed to.
 
 describe('ActionsPeriodStream', () => {
   let setCompletionMutate: jest.Mock
@@ -250,6 +241,42 @@ describe('ActionsPeriodStream', () => {
     expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(4) // 1 future + 3 counting today backward, per ActionsPeriodStream.tsx's own anchorRun call
   })
 
+  /**
+   * A stand-in for `AppShell`'s real `<main data-app-shell-main>` — added
+   * to `document.body` (not just rendered inside the component tree,
+   * since `ActionsPeriodStream` looks it up via `document.querySelector`,
+   * exactly matching how the real component finds its real scroll
+   * ancestor rather than receiving it as a prop). JSDOM always reports
+   * `scrollHeight`/`clientHeight`/`scrollTop` as 0 for every element (no
+   * real layout engine), so all three are stubbed as configurable getters
+   * this helper's own return value can move independently.
+   */
+  const mountShellMain = () => {
+    const shellMain = document.createElement('div')
+    shellMain.setAttribute('data-app-shell-main', '')
+    document.body.appendChild(shellMain)
+    let scrollTop = 0
+    let scrollHeight = 800
+    const clientHeight = 700
+    Object.defineProperty(shellMain, 'scrollTop', { get: () => scrollTop, configurable: true })
+    Object.defineProperty(shellMain, 'scrollHeight', { get: () => scrollHeight, configurable: true })
+    Object.defineProperty(shellMain, 'clientHeight', { get: () => clientHeight, configurable: true })
+    return {
+      shellMain,
+      /** Simulates scrolling to a given distance from the (current) bottom, then dispatches the real `scroll` event the component's own listener reacts to. */
+      scrollToDistanceFromBottom: (distance: number) => {
+        scrollTop = scrollHeight - clientHeight - distance
+        act(() => {
+          fireEvent.scroll(shellMain)
+        })
+      },
+      growContent: (extraHeight: number) => {
+        scrollHeight += extraHeight
+      },
+      cleanup: () => document.body.removeChild(shellMain),
+    }
+  }
+
   it('there is no "Cargar más" button for the past direction — it auto-loads on scroll instead', () => {
     // Samuel, 2026-09-07: "el revelar hacia arriba (periodos futuros) debe
     // permanecer como está actualmente [con el botón]" — only the future
@@ -258,28 +285,50 @@ describe('ActionsPeriodStream', () => {
     expect(screen.getAllByText('Cargar más')).toHaveLength(1)
   })
 
-  it('scrolling near the end (the sentinel entering view) auto-extends the past window, without a click', () => {
+  it('scrolling near the bottom of the REAL scroll container auto-extends the past window, without a click', () => {
+    // Regression: "se queda en 'Cargando más...' pero no termina de
+    // cargar nada" — confirmed live in the browser, twice over. First cut
+    // used IntersectionObserver with `root: null` (the default, meaning
+    // "the browser's own viewport") — the page never scrolls the document
+    // itself, AppShell's real `<main data-app-shell-main>`
+    // (`overflow-y-auto`) does, so that never re-fired past the initial
+    // mount. Passing that real element as `root` was tried next and STILL
+    // never fired a second callback against this app's actual nested
+    // layout, confirmed by instrumenting the browser's own
+    // IntersectionObserver constructor directly. The fix that actually
+    // worked live: a plain `scroll` listener reading scrollTop/
+    // scrollHeight/clientHeight off that element directly, which this
+    // test drives for real via `fireEvent.scroll`.
+    const shell = mountShellMain()
     render(<ActionsPeriodStream />)
-    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(4)
+    const before = document.querySelectorAll('[data-period-drop-id]').length
 
-    act(() => {
-      capturedIntersectionCallback!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
-    })
-    // past 3 -> 6, future unchanged at 1: 1 + 6 = 7
-    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(7)
+    shell.growContent(2000) // enough that "at the top" is genuinely far from the bottom
+    shell.scrollToDistanceFromBottom(500) // still far from the 200px trigger threshold
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(before)
+
+    shell.scrollToDistanceFromBottom(50) // inside the trigger threshold
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBeGreaterThan(before)
+
+    shell.cleanup()
   })
 
   it('the future-direction button still requires an explicit click — scrolling alone does not extend it', () => {
+    const shell = mountShellMain()
     render(<ActionsPeriodStream />)
-    act(() => {
-      capturedIntersectionCallback!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
-    })
-    // Only `past` moved (3 -> 6); `future` stayed at 1 — confirmed by
-    // comparing against clicking the button, which is the only other way
-    // this count changes.
-    const beforeButtonClick = document.querySelectorAll('[data-period-drop-id]').length
+
+    shell.growContent(2000)
+    shell.scrollToDistanceFromBottom(50)
+    const afterScroll = document.querySelectorAll('[data-period-drop-id]').length
+
     fireEvent.click(screen.getByText('Cargar más'))
-    expect(document.querySelectorAll('[data-period-drop-id]').length).toBeGreaterThan(beforeButtonClick)
+    // Only the future-direction button click moves `future`; scrolling
+    // alone (already exercised above) never does — comparing against a
+    // real click is what confirms scrolling on its own didn't already
+    // account for this increase.
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBeGreaterThan(afterScroll)
+
+    shell.cleanup()
   })
 
   describe('same-period drag (unchanged behavior, now routed through the shared context)', () => {

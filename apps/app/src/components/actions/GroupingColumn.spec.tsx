@@ -69,8 +69,13 @@ describe('GroupingColumn', () => {
         onNavigate={jest.fn()}
       />,
     )
-    // 6 gaps of 12px between 7 rows, per ActionsPeriodStream's own ROW_GAP_PX.
-    const expectedHeight = heights.reduce((a, b) => a + b, 0)
+    // `rowHeights` is PURE per-day height now (no gap pre-added by the
+    // caller — see this component's own prop comment on why) — 6 gaps of
+    // 12px BETWEEN 7 rows within this one group, added by GroupingColumn
+    // itself, never a 7th gap past the last day (that would extend the
+    // block past its own bottom edge, which is exactly what Samuel asked
+    // to fix, 2026-09-07).
+    const expectedHeight = heights.reduce((a, b) => a + b, 0) + 6 * 12
     expect(screen.getByRole('button')).toHaveStyle({ height: `${expectedHeight}px` })
   })
 
@@ -97,6 +102,65 @@ describe('GroupingColumn', () => {
       />,
     )
     expect(screen.getAllByRole('button')).toHaveLength(2)
+  })
+
+  it('a group\'s own height never includes the gap toward the NEXT group — its bottom edge stays flush with its own last day', () => {
+    // Samuel, 2026-09-07: "el top y el bottom de este elemento vertical
+    // [deben estar] alineados con el top y el bottom del primer y último
+    // sub-periodo respectivamente." A first cut had the caller pre-add a
+    // trailing gap to every anchor's own height (including the LAST
+    // anchor of the single-day-only second week here), which extended
+    // that group's own bottom 12px past its real last day — this is the
+    // regression test for that: the single day in the second week must
+    // report exactly its own pure height, no trailing gap tacked on.
+    const twoWeeks = [new Date('2026-06-22T12:00:00.000Z'), ...weekOfJune15]
+    usePeriodsInMock.mockReturnValue({
+      data: {
+        periods: [
+          makeWeekPeriod('2026-06-22', '2026-06-28'),
+          makeWeekPeriod('2026-06-15', '2026-06-21'),
+        ],
+        timezone: 'UTC',
+      },
+    })
+    render(
+      <GroupingColumn
+        anchors={twoWeeks}
+        scale="day"
+        groupScale="week"
+        rowHeights={twoWeeks.map(() => 40)}
+        onNavigate={jest.fn()}
+      />,
+    )
+    const [firstBlock] = screen.getAllByRole('button')
+    // Exactly one day in this group (2026-06-22 alone) → its pure height,
+    // no gap — not 40 + 12.
+    expect(firstBlock).toHaveStyle({ height: '40px' })
+  })
+
+  it('the gap between two DIFFERENT groups lives on the second block\'s own top margin, not doubled into either block\'s height', () => {
+    const twoWeeks = [new Date('2026-06-22T12:00:00.000Z'), ...weekOfJune15]
+    usePeriodsInMock.mockReturnValue({
+      data: {
+        periods: [
+          makeWeekPeriod('2026-06-22', '2026-06-28'),
+          makeWeekPeriod('2026-06-15', '2026-06-21'),
+        ],
+        timezone: 'UTC',
+      },
+    })
+    render(
+      <GroupingColumn
+        anchors={twoWeeks}
+        scale="day"
+        groupScale="week"
+        rowHeights={twoWeeks.map(() => 40)}
+        onNavigate={jest.fn()}
+      />,
+    )
+    const [firstBlock, secondBlock] = screen.getAllByRole('button')
+    expect(firstBlock).toHaveStyle({ marginTop: '0px' })
+    expect(secondBlock).toHaveStyle({ marginTop: '12px' })
   })
 
   it('clicking a group block navigates to it, at the group\'s own scale and anchor', () => {
