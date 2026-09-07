@@ -75,6 +75,22 @@ export interface AgendaItem {
    * time, 1 is a whole interval late. The interface maps it onto colour.
    */
   overdue: number;
+  /**
+   * The scale this block was actually planned at — `'day'` for a daily habit
+   * or a one-off action, even when this row is being shown inside a coarser
+   * view (a week, a month). Lets a view tell its own items apart from ones
+   * rolled up from a finer period, which is the whole point of exposing it:
+   * see `occurrenceCount`'s own comment and `includeSubPeriods` on
+   * `AgendaService.forPeriod`/`forRange` for the feature this pair exists
+   * for (Samuel, 2026-09-11).
+   */
+  ownScale: string;
+  /**
+   * How many real occurrences this one row stands in for — see
+   * `OccurrenceRef.occurrenceCount`'s own comment. Always 1 except a
+   * recurring block collapsed under `includeSubPeriods: false`.
+   */
+  occurrenceCount: number;
 }
 
 /**
@@ -117,6 +133,8 @@ export class AgendaService {
     /** Any date inside the period being asked about. */
     date: string;
     now?: Date;
+    /** See `OccurrencesService.ViewQuery.includeSubPeriods`. Defaults to `false`. */
+    includeSubPeriods?: boolean;
   }) {
     await this.tenancy.assertMembership(params.userId, params.workspaceId);
 
@@ -151,6 +169,7 @@ export class AgendaService {
       now,
       carry: isCurrent ? { scale: params.scale, from: period.interval.start } : undefined,
       ctx,
+      includeSubPeriods: params.includeSubPeriods,
     });
 
     return {
@@ -183,6 +202,8 @@ export class AgendaService {
     scale?: string;
     system?: string;
     now?: Date;
+    /** See `OccurrencesService.ViewQuery.includeSubPeriods`. Defaults to `false`. */
+    includeSubPeriods?: boolean;
   }) {
     await this.tenancy.assertMembership(params.userId, params.workspaceId);
 
@@ -210,6 +231,7 @@ export class AgendaService {
           ? { scale, from: current.interval.start }
           : undefined,
       ctx,
+      includeSubPeriods: params.includeSubPeriods,
     });
 
     return {
@@ -297,8 +319,9 @@ export class AgendaService {
     /** When set, overdue one-offs of this scale land at `from`. */
     carry?: { scale: string; from: Date };
     ctx: ResolveContext;
+    includeSubPeriods?: boolean;
   }): Promise<AgendaItem[]> {
-    const { workspaceId, range, scale, system, now, carry, ctx } = params;
+    const { workspaceId, range, scale, system, now, carry, ctx, includeSubPeriods } = params;
 
     const history = await this.historyFor(workspaceId);
 
@@ -310,6 +333,7 @@ export class AgendaService {
       system,
       now,
       lastCompleted: history.lastCompletion,
+      includeSubPeriods,
     });
 
     // Only the blocks Time reported, and only those that belong on an agenda.
@@ -408,6 +432,8 @@ export class AgendaService {
       carriedPeriods: params.carriedPeriods ?? 0,
       rescheduledCount: history.rescheduled.get(block.id) ?? 0,
       overdue: occurrence.overdue,
+      ownScale: occurrence.scale,
+      occurrenceCount: occurrence.occurrenceCount,
     };
   }
 
@@ -471,6 +497,7 @@ export class AgendaService {
             to: planning.to,
             recurring: false,
             overdue: 0,
+            occurrenceCount: 1,
           },
           // Shown under the period being lived now while staying recorded
           // against the day it was planned for, so it can be ticked from either.

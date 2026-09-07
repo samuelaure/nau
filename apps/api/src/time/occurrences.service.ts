@@ -42,6 +42,17 @@ export interface OccurrenceRef {
   readonly recurring: boolean;
   /** How far past due, as a multiple of the rule's own turn. 0 is on time. */
   readonly overdue: number;
+  /**
+   * How many occurrences of this same block this one row stands in for.
+   *
+   * 1 for everything except a recurring block collapsed under
+   * `includeSubPeriods: false` at a scale coarser than its own rule's natural
+   * grain (a daily habit viewed as a week) — there it is the count of real
+   * occurrences that single row represents, so the person still knows it
+   * happened without the view repeating the same row seven times. See
+   * `inView`'s own comment on why collapsing, not omitting, was the choice.
+   */
+  readonly occurrenceCount: number;
 }
 
 export interface ViewQuery {
@@ -55,6 +66,18 @@ export interface ViewQuery {
   readonly hiddenSystems?: readonly SystemId[];
   /** Latest completion per block, for rules that count from it. */
   readonly lastCompleted?: ReadonlyMap<string, Date>;
+  /**
+   * Whether a finer-grained planning (a day planned inside a week view, a
+   * daily habit inside a month view) should surface at all.
+   *
+   * Samuel, 2026-09-11: "todas las acciones planificadas en los días se
+   * están mostrando en sus periodos superiores y eso no debería ser así, al
+   * menos no de forma predeterminada." Defaults to `false` — every existing
+   * caller that doesn't pass this explicitly gets the new, narrower default
+   * rather than silently keeping the old always-roll-up behaviour, which is
+   * the bug being fixed here, not a feature to preserve opt-out-only.
+   */
+  readonly includeSubPeriods?: boolean;
 }
 
 @Injectable()
@@ -95,6 +118,7 @@ export class OccurrencesService {
     });
 
     const hidden = new Set(query.hiddenSystems ?? []);
+    const includeSubPeriods = query.includeSubPeriods ?? false;
     const contexts = new Map<SystemId, ResolveContext>();
     const out: OccurrenceRef[] = [];
 
@@ -104,50 +128,128 @@ export class OccurrencesService {
       const span: Interval = { start: planning.from, end: planning.to };
       const recurring = Boolean(planning.recurrence);
 
-      // A one-off is shown where it was placed. A recurring one is governed by
-      // its rule rather than by a span, so the size test does not apply to it.
-      if (!recurring && !visibleIn(span, query.range, scale.typicalMs)) continue;
-
       let ctx = contexts.get(planning.system);
       if (!ctx) {
         ctx = await this.time.resolveContext(query.workspaceId, planning.system, start);
         contexts.set(planning.system, ctx);
       }
 
-      const occurrences = recurring
-        ? this.expand(planning, query.range, ctx, query.lastCompleted?.get(planning.blockId))
-        : this.singleOccurrence(planning);
+      // A block planned at a finer scale than the one being viewed (a day
+      // inside a week view, a daily habit inside a month view) — the
+      // condition `includeSubPeriods` gates. `undefined` (an unregistered
+      // scale, cross-system) is never finer by this test, which is the safe
+      // default: never hide something this check cannot actually evaluate.
+      const ownScale = this.time.registry_().scale(planning.system, planning.scale);
+      const isFinerThanView = ownScale != null && ownScale.typicalMs < scale.typicalMs;
+
+      if (!recurring) {
+        // A one-off is shown where it was placed — Time's own rule for
+        // "does this belong in a view of this size" is `visibleIn`'s size
+        // test, but that test alone is what let a single day's action
+        // surface inside every week/month/quarter/year view it happened to
+        // overlap (nau, Samuel 2026-09-11) — a day is always "comparable
+        // enough" to a week under `SCALE_TOLERANCE`. Its OWN scale is the
+        // fact that actually answers "does this belong to a week view, or
+        // only to a day view" — `visibleIn`'s size test still applies on
+        // top, so a genuinely long-running one-off (planned at 'week'
+        // scale) is still excluded from a 'month' view it doesn't fit
+        // inside comfortably, exactly as before.
+        if (!visibleIn(span, query.range, scale.typicalMs)) continue;
+        if (isFinerThanView && !includeSubPeriods) continue;
+
+        const [occurrence] = this.singleOccurrence(planning);
+        if (!occurrence) continue;
+        out.push(
+          this.toRef(planning, occurrence, now, query.lastCompleted?.get(planning.blockId), 1),
+        );
+        continue;
+      }
+
+      // Recurring — governed by its rule rather than by a span, so the size
+      // test above never applied to it (unchanged). What's new: collapsing
+      // to one representative row + a count when the rule's own scale is
+      // finer than the view and sub-periods are hidden — Samuel: "prefiero
+      // ... solo mostrarlo una vez con un conteo de ocurrencias en ese
+      // periodo... para no perder la utilidad de poder verlas."
+      const occurrences = this.expand(
+        planning,
+        query.range,
+        ctx,
+        query.lastCompleted?.get(planning.blockId),
+      );
+      if (occurrences.length === 0) continue;
+
+      if (isFinerThanView && !includeSubPeriods) {
+        // The first occurrence in the range stands in for all of them — same
+        // "earliest wins" convention `out.sort` below already applies to
+        // every other row, so a collapsed habit sorts exactly where its
+        // first occurrence would have.
+        out.push(
+          this.toRef(
+            planning,
+            occurrences[0]!,
+            now,
+            query.lastCompleted?.get(planning.blockId),
+            occurrences.length,
+          ),
+        );
+        continue;
+      }
 
       for (const occurrence of occurrences) {
-        out.push({
-          blockId: planning.blockId,
-          occurrenceAt: occurrence.at,
-          effectiveAt: occurrence.effectiveAt,
-          moved: occurrence.moved,
-          projected: occurrence.projected,
-          system: planning.system,
-          scale: planning.scale,
-          from: planning.from,
-          to: planning.to,
-          recurring,
-          overdue:
-            planning.recurrenceMode === 'AFTER_COMPLETION' && planning.recurrence
-              ? gregorianOverdueRatio(
-                  {
-                    system: planning.system,
-                    expression: planning.recurrence,
-                    timezone: planning.recurrenceTimezone,
-                  },
-                  occurrence.effectiveAt,
-                  now,
-                  query.lastCompleted?.get(planning.blockId) ?? planning.anchor,
-                )
-              : 0,
-        });
+        out.push(
+          this.toRef(planning, occurrence, now, query.lastCompleted?.get(planning.blockId), 1),
+        );
       }
     }
 
     return out.sort((a, b) => a.effectiveAt.getTime() - b.effectiveAt.getTime());
+  }
+
+  /** One `OccurrenceRef` from a planning row and one of its resolved occurrences. */
+  private toRef(
+    planning: {
+      blockId: string;
+      system: string;
+      scale: string;
+      from: Date;
+      to: Date;
+      recurrence: string | null;
+      recurrenceTimezone: string | null;
+      recurrenceMode: string;
+      anchor: Date;
+    },
+    occurrence: Occurrence,
+    now: Date,
+    lastCompletedAt: Date | undefined,
+    occurrenceCount: number,
+  ): OccurrenceRef {
+    return {
+      blockId: planning.blockId,
+      occurrenceAt: occurrence.at,
+      effectiveAt: occurrence.effectiveAt,
+      moved: occurrence.moved,
+      projected: occurrence.projected,
+      system: planning.system,
+      scale: planning.scale,
+      from: planning.from,
+      to: planning.to,
+      recurring: Boolean(planning.recurrence),
+      occurrenceCount,
+      overdue:
+        planning.recurrenceMode === 'AFTER_COMPLETION' && planning.recurrence
+          ? gregorianOverdueRatio(
+              {
+                system: planning.system,
+                expression: planning.recurrence,
+                timezone: planning.recurrenceTimezone,
+              },
+              occurrence.effectiveAt,
+              now,
+              lastCompletedAt ?? planning.anchor,
+            )
+          : 0,
+    };
   }
 
   /**

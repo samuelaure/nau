@@ -64,7 +64,7 @@ const plannedBlock = (over: {
 const occurrenceOf = (
   block: ReturnType<typeof plannedBlock>,
   at: string,
-  over: Partial<{ projected: boolean; moved: boolean; overdue: number }> = {},
+  over: Partial<{ projected: boolean; moved: boolean; overdue: number; occurrenceCount: number }> = {},
 ) => ({
   blockId: block.id,
   occurrenceAt: new Date(at),
@@ -77,6 +77,7 @@ const occurrenceOf = (
   to: block.planning.to,
   recurring: Boolean(block.planning.recurrence),
   overdue: over.overdue ?? 0,
+  occurrenceCount: over.occurrenceCount ?? 1,
 });
 
 describe('AgendaService — meaning on top of Time', () => {

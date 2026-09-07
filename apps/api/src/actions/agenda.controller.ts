@@ -73,12 +73,22 @@ export class AgendaController {
      * trip through this controller once one does.
      */
     @Query('system') system?: string,
+    /**
+     * Samuel, 2026-09-11: rolled-up sub-period items (a day's action inside
+     * a week view, a daily habit inside a month view) should be hidden by
+     * default, behind an explicit opt-in — see `OccurrencesService.ViewQuery`'s
+     * own comment on why the default flipped rather than staying
+     * opt-out. Query strings arrive as text; only the literal `'true'` turns
+     * it on, so an absent, empty, or malformed value all safely mean "off".
+     */
+    @Query('includeSubPeriods') includeSubPeriods?: string,
   ) {
     const ws = workspaceId ?? user.workspaceId;
     if (!ws) throw new BadRequestException('workspaceId is required');
     if (!SCALES.includes(scale as (typeof SCALES)[number])) {
       throw new BadRequestException(`scale must be one of ${SCALES.join(', ')}`);
     }
+    const includeSub = includeSubPeriods === 'true';
 
     if (from && to) {
       return this.agenda.forRange({
@@ -88,6 +98,7 @@ export class AgendaController {
         to,
         scale,
         system,
+        includeSubPeriods: includeSub,
       });
     }
 
@@ -97,6 +108,7 @@ export class AgendaController {
       scale,
       system,
       date: date || new Date().toISOString(),
+      includeSubPeriods: includeSub,
     });
   }
 
