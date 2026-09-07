@@ -627,4 +627,64 @@ describe('ActionRow', () => {
       expect(screen.getByText('pospuesta ×4')).toBeInTheDocument()
     })
   })
+
+  describe('recurring-item reinforcement — Samuel, 2026-09-14: keep the Repeat-icon indicator ActionsSection.tsx already has, reinforce it with a circle checkmark and a light background tint', () => {
+    const renderRow = (itemOverrides: Partial<AgendaItem>) =>
+      render(
+        <ActionRow
+          item={makeItem(itemOverrides)}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+
+    it('a non-habit item keeps the square checkbox and no violet wash', () => {
+      const { container } = renderRow({ isHabit: false })
+      expect(screen.getByRole('checkbox')).toHaveClass('rounded-[3px]')
+      expect(screen.getByRole('checkbox')).not.toHaveClass('rounded-full')
+      expect(container.firstElementChild).not.toHaveClass('bg-violet-50/50')
+    })
+
+    it('a habit gets the circle checkbox — square completes, circle is performed', () => {
+      renderRow({ isHabit: true })
+      expect(screen.getByRole('checkbox')).toHaveClass('rounded-full')
+      expect(screen.getByRole('checkbox')).not.toHaveClass('rounded-[3px]')
+    })
+
+    it('a habit gets the violet background wash', () => {
+      const { container } = renderRow({ isHabit: true, overdue: 0 })
+      expect(container.firstElementChild).toHaveClass('bg-violet-50/50')
+    })
+
+    it('a habit shows the Repeat-icon "Hábito" badge, same as ActionsSection.tsx', () => {
+      renderRow({ isHabit: true })
+      expect(screen.getByTitle('Hábito')).toBeInTheDocument()
+    })
+
+    it('a non-habit shows no "Hábito" badge', () => {
+      renderRow({ isHabit: false })
+      expect(screen.queryByTitle('Hábito')).not.toBeInTheDocument()
+    })
+
+    it('the habit checkbox\'s aria-label reads "Marcar como hecho", not "...completada"', () => {
+      renderRow({ isHabit: true, done: false })
+      expect(screen.getByRole('checkbox', { name: 'Marcar como hecho' })).toBeInTheDocument()
+    })
+
+    it('an overdue habit shows the overdue tint, not the violet wash — the more urgent signal wins', () => {
+      const { container } = renderRow({ isHabit: true, overdue: 2.5 })
+      expect(container.firstElementChild).toHaveClass('bg-red-100/80')
+      expect(container.firstElementChild).not.toHaveClass('bg-violet-50/50')
+    })
+  })
 })

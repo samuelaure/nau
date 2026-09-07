@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight } from 'lucide-react'
+import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
 import type { AgendaItem } from '@/hooks/use-agenda-api'
@@ -239,6 +239,16 @@ export function ActionRow({
       className={cn(
         'group relative flex items-center gap-2 rounded-lg px-2 py-1.5',
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
+        // Recurring-item wash — Samuel, 2026-09-14: "vamos a reforzar la
+        // identificación visual de las acciones recurrentes... con un
+        // fondo ligeramente colorado", on top of ActionsSection's own
+        // Repeat-icon badge (kept as-is, see the badge below) rather than
+        // replacing it — a second, independent signal, not a redesign of
+        // the first. Placed BEFORE overdueTint so overdue's own wash (a
+        // more urgent signal — something is actually late) wins when a
+        // habit is also overdue, instead of the two competing on identical
+        // specificity.
+        item.isHabit && 'bg-violet-50/50 dark:bg-violet-500/5',
         // Overdue wash — ported from AgendaRow.tsx (see overdueTint's own
         // comment). Applied before isDragging/done so those still win
         // visually when they co-occur (an overdue item mid-drag or already
@@ -315,9 +325,16 @@ export function ActionRow({
           onClick={handleCheckboxClick}
           role="checkbox"
           aria-checked={item.done}
-          aria-label={item.done ? 'Marcada como completada' : 'Marcar como completada'}
+          aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
           className={cn(
-            'flex h-4 w-4 items-center justify-center rounded-[3px] border transition-colors',
+            'flex h-4 w-4 items-center justify-center border transition-colors',
+            // A square completes, a circle is performed — decided in 2022,
+            // already the shape AgendaRow.tsx/EditableItem.tsx use; ported
+            // here as the same reinforcement request that added the
+            // violet wash above, Samuel: "vamos a mantener el indicador
+            // visual de recurrencia... y también reforzar... con el
+            // circle checkmark."
+            item.isHabit ? 'rounded-full' : 'rounded-[3px]',
             item.done
               ? 'border-emerald-600 bg-emerald-600 text-white'
               : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
@@ -377,6 +394,21 @@ export function ActionRow({
           )}
         />
       </div>
+
+      {/* Habit/recurrence indicator — kept exactly as ActionsSection.tsx's
+          own Badges component renders it (bare Repeat icon, "Hábito"
+          tooltip, no label text) per Samuel's own instruction: "vas a
+          mantener el indicador visual de recurrencia como está en
+          ActionsSection". The circle checkmark and violet wash above are
+          the NEW reinforcement; this icon is deliberately unchanged. */}
+      {item.isHabit && (
+        <span
+          className="inline-flex shrink-0 items-center gap-0.5 text-gray-400 dark:text-gray-500"
+          title="Hábito"
+        >
+          <Repeat className="h-3 w-3" />
+        </span>
+      )}
 
       {/* Sub-period badge — the day (or whatever finer period) this rolled-up
           row actually belongs to, so "shown here but not really this
