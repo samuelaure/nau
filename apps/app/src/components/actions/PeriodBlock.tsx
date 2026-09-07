@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
-import { usePeriodAt } from '@/core/periods/use-periods'
+import { usePeriodAt, type ResolvedPeriod } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { stepDate } from '@/core/periods/scroll-window'
 import type { ScaleId } from '@nau/time'
@@ -134,7 +134,7 @@ export function PeriodBlock({
               current ? 'text-emerald-800 dark:text-emerald-200' : 'text-gray-600 dark:text-gray-300',
             )}
           >
-            {period.title ? `${period.name} · ${period.title}` : period.name}
+            {periodLabel(period, scale)}
           </span>
         </button>
 
@@ -183,6 +183,30 @@ function isWithin(from: string, to: string | null, now: Date): boolean {
   const start = new Date(from)
   if (now < start) return false
   return to === null || now <= new Date(to)
+}
+
+/**
+ * The header's own visible label — Samuel, 2026-09-08: "Quiero agregar el
+ * día de la semana en el nombre del periodo." Prefixed onto `period.name`
+ * rather than replacing it, and only at `scale === 'day'` — a week or
+ * month block has no single weekday to name (`period.name` there already
+ * reads "semana del..."/"septiembre de...", and prepending a weekday to
+ * either would be a false claim). Derived from `period.from` — the
+ * server's own RESOLVED span, not the `anchor` prop this component
+ * received — because `from` is the actual verified instant the period
+ * occupies; `anchor` is only the instant used to ASK for it, and for an
+ * open-ended or edge-case period the two need not coincide.
+ *
+ * `es-ES`, matching every other weekday/date label already in this
+ * codebase (JournalView.tsx's own `toLocaleDateString('es-ES', {weekday:
+ * 'long', ...})` is the precedent) rather than inventing a new locale
+ * convention here.
+ */
+function periodLabel(period: ResolvedPeriod, scale: ScaleId): string {
+  const base = period.title ? `${period.name} · ${period.title}` : period.name
+  if (scale !== 'day') return base
+  const weekday = new Date(period.from).toLocaleDateString('es-ES', { weekday: 'long' })
+  return `${weekday}, ${base}`
 }
 
 /**

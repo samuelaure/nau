@@ -81,7 +81,34 @@ describe('PeriodBlock', () => {
       data: { period: makePeriod({ title: 'El encuentro' }), timezone: 'UTC' },
     })
     renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
-    expect(screen.getByText('1 de enero de 2026 · El encuentro')).toBeInTheDocument()
+    expect(screen.getByText('jueves, 1 de enero de 2026 · El encuentro')).toBeInTheDocument()
+  })
+
+  it('prefixes the weekday name onto the label at day scale — Samuel, 2026-09-08', () => {
+    // "2026-01-01" is a Thursday ("jueves").
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    expect(screen.getByText('jueves, 1 de enero de 2026')).toBeInTheDocument()
+  })
+
+  it('does NOT prefix a weekday at any scale coarser than day — a week/month has no single weekday to name', () => {
+    usePeriodAtMock.mockReturnValue({
+      data: { period: makePeriod({ scale: 'week', name: 'semana del 29 de dic al 4 de ene' } as never), timezone: 'UTC' },
+    })
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="week" />)
+    expect(screen.getByText('semana del 29 de dic al 4 de ene')).toBeInTheDocument()
+    expect(screen.queryByText(/jueves/)).not.toBeInTheDocument()
+  })
+
+  it('derives the weekday from the RESOLVED period\'s own `from`, not the `anchor` prop the component received', () => {
+    // The anchor asked for is a Thursday (2026-01-01), but the period Time
+    // actually resolved starts a day later (2026-01-02, a Friday) — an
+    // edge case, but the label must reflect what was actually resolved,
+    // not what was asked for.
+    usePeriodAtMock.mockReturnValue({
+      data: { period: makePeriod({ from: '2026-01-02T00:00:00.000Z' }), timezone: 'UTC' },
+    })
+    renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
+    expect(screen.getByText(/^viernes,/)).toBeInTheDocument()
   })
 
   it('opens by default when the period is the one being lived now', () => {
@@ -143,10 +170,10 @@ describe('PeriodBlock', () => {
     renderBlock(<PeriodBlock anchor={new Date('2026-01-01')} scale="day" />)
     expect(screen.queryByTestId('actions-list-view')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByText('1 de enero de 2026'))
+    fireEvent.click(screen.getByText('jueves, 1 de enero de 2026'))
     expect(screen.getByTestId('actions-list-view')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByText('1 de enero de 2026'))
+    fireEvent.click(screen.getByText('jueves, 1 de enero de 2026'))
     expect(screen.queryByTestId('actions-list-view')).not.toBeInTheDocument()
     jest.useRealTimers()
   })
@@ -157,6 +184,7 @@ describe('PeriodBlock', () => {
     })
     const anchor = new Date('2026-02-02T00:00:00.000Z')
     renderBlock(<PeriodBlock anchor={anchor} scale="week" onDrillDown={jest.fn()} />)
+    // No weekday prefix — this block's own scale is 'week', not 'day'.
     fireEvent.click(screen.getByText('1 de enero de 2026'))
     expect(screen.getByTestId('actions-list-view')).toHaveTextContent(`week:${anchor.toISOString()}`)
   })

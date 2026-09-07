@@ -13,6 +13,7 @@ import { BlockEditor } from '@/components/editor/BlockEditor'
 import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
 import { ActionsPeriodStream } from '@/components/actions/ActionsPeriodStream'
+import { ActionsPeriodControls } from '@/components/actions/ActionsPeriodControls'
 import { ContentTopBar, type ContentTabDef } from '@/core/shell/content-topbar'
 import { Breadcrumb } from '@/core/shell/breadcrumb'
 // TEMPORARY — the chatarrería (see content-topbar.tsx). Two parallel
@@ -224,7 +225,13 @@ export default function HomePage() {
         tabs={HOME_TABS}
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        tabControls={activeTab === 'bandeja' ? <BandejaControls /> : undefined}
+        tabControls={
+          activeTab === 'bandeja' ? (
+            <BandejaControls />
+          ) : activeTab === 'acciones' ? (
+            <ActionsPeriodControls />
+          ) : undefined
+        }
         breadcrumb={<Breadcrumb items={[{ id: 'home', label: 'Inicio', onClick: () => {} }]} />}
       />
 

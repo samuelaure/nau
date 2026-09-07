@@ -17,10 +17,12 @@ import { ChevronsUp } from 'lucide-react'
 import type { ScaleId } from '@nau/time'
 import { anchorRun } from '@/core/periods/scroll-window'
 import { useUpsertPlanning } from '@/hooks/use-schedule-api'
+import type { AgendaItem } from '@/hooks/use-agenda-api'
 import { notify } from '@/core/notifications/notifications-store'
 import { PeriodBlock } from './PeriodBlock'
 import { GroupingColumn, ROW_GAP_PX } from './GroupingColumn'
 import { superGranularity } from '@/actions/periods'
+import { useActionsPeriodStore } from './actions-period-store'
 import {
   ActionsDragProvider,
   periodRowId,
@@ -74,29 +76,21 @@ import {
  * draggable onto any visible period, not just reorderable within its own.
  */
 export function ActionsPeriodStream() {
-  const [scale, setScale] = React.useState<ScaleId>('day')
-  // NOT `useState(new Date())` — that was the real, pre-existing state
-  // here, and it was a latent hydration bug this pass's own `data-row-key`
-  // attribute (below) made visible for the first time: `new Date()`
-  // evaluates once during SSR and again during client hydration, and the
-  // two calls land milliseconds apart. Nothing rendered that difference
-  // literally into the DOM before — `center` only ever fed date
-  // arithmetic — so React never had grounds to complain, but the moment an
-  // anchor's own `toISOString()` (which includes milliseconds) became a
-  // real DOM attribute, the mismatch surfaced as
-  // "Warning: Prop `data-row-key` did not match. Server: ...45.894Z
-  // Client: ...46.270Z" — confirmed live in the browser (Playwright).
-  // Truncating to local midnight removes the millisecond (and second,
-  // minute, hour) instability: "today" as a CALENDAR DATE is stable
-  // within the same day regardless of the exact instant either render
-  // pass happens to run at, which is the only precision anything here
-  // (anchorRun's own day/week/month stepping) actually needs.
-  const [center, setCenter] = React.useState<Date>(() => {
-    const now = new Date()
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  })
-  const [past, setPast] = React.useState(3)
-  const [future, setFuture] = React.useState(1)
+  // Lifted to a store (actions-period-store.ts) so a scale picker in the
+  // topbar (ActionsPeriodControls.tsx, rendered via ContentTopBar's own
+  // `tabControls` slot — the same pattern BandejaControls.tsx already
+  // established) can navigate this stream with no prop drilling through
+  // home/page.tsx. See the store's own file comment for why `center`
+  // truncates to local midnight (a real hydration bug this component's
+  // `data-row-key` attribute, below, made visible) and why none of this
+  // persists to localStorage.
+  const scale = useActionsPeriodStore((s) => s.scale)
+  const center = useActionsPeriodStore((s) => s.center)
+  const past = useActionsPeriodStore((s) => s.past)
+  const future = useActionsPeriodStore((s) => s.future)
+  const setPast = useActionsPeriodStore((s) => s.setPast)
+  const setFuture = useActionsPeriodStore((s) => s.setFuture)
+  const navigate = useActionsPeriodStore((s) => s.navigate)
 
   const anchors = React.useMemo(
     () => anchorRun(scale, past, future, center),
@@ -225,15 +219,13 @@ export function ActionsPeriodStream() {
     return () => scrollRoot.removeEventListener('scroll', onScroll)
   }, [])
 
-  const handleDrillDown = (anchor: Date, childScale: ScaleId) => {
-    setScale(childScale)
-    setCenter(anchor)
-    // Reset the window — a drill-down is a fresh view at the new scale, not
-    // a continuation of however far the previous scale's stream had been
-    // extended.
-    setPast(3)
-    setFuture(1)
-  }
+  // `navigate` itself resets the window (`past`/`future` back to their
+  // defaults) — a drill-down (or a topbar scale-picker jump) is a fresh
+  // view at the new scale, not a continuation of however far the
+  // previous scale's stream had been extended. Kept as a local alias so
+  // every call site in this file (PeriodBlock's onDrillDown,
+  // GroupingColumn's onNavigate) reads the same, familiar name.
+  const handleDrillDown = navigate
 
   // --- Cross-period drag state --------------------------------------------
 
@@ -506,6 +498,78 @@ export function ActionsPeriodStream() {
   }
 
   /**
+   * Whether an `AgendaItem` has ITS OWN `Planning` row, as opposed to
+   * inheriting its parent's calendar placement — Samuel, 2026-09-08:
+   * "Para las sub-acciones que no tienen planning propio... éstas deben
+   * moverse con el padre sin necesidad de consultar nada al usuario."
+   *
+   * Always `true` today, DELIBERATELY — verified against real local data
+   * (not assumed): `OccurrencesService.inView`
+   * (apps/api/src/time/occurrences.service.ts) queries `prisma.planning`
+   * exclusively, so a block with no `Planning` of its own can never
+   * appear in any agenda response at all yet. The "child inherits its
+   * parent's calendar, no Planning of its own" case
+   * (tmp/blueprint-actions.md §2.4: "el hijo hereda calendario, no
+   * estado") is designed but not yet implemented anywhere in the running
+   * system — confirmed via `SELECT ... FROM "Block" LEFT JOIN "Planning"`
+   * against the local dev database: every child block that exists today
+   * has a real `Planning` row.
+   *
+   * This function is the ONE place that fact is encoded, specifically so
+   * that when a future backend change starts sending such children (which
+   * will need a new field on `AgendaItem` to say so — there is no way to
+   * express "no Planning" in the contract today), fixing this function is
+   * the entire change needed here. Every caller below already treats "no
+   * own planning" as "move automatically, never ask" and "has own
+   * planning, same period as parent" as "ask" — the decision boundary,
+   * not the mechanics, is what a real `hasOwnPlanning: boolean` field
+   * would flip.
+   */
+  function hasOwnPlanning(_item: AgendaItem): boolean {
+    return true
+  }
+
+  // The confirmation this file's own onDragEnd defers to before actually
+  // calling `replan` on a parent that has at least one same-period child
+  // WITH its own planning — Samuel: "esa consulta/confirmación es solo
+  // para las sub-actions con planning propio y... cuyo planning propio es
+  // el mismo que tiene el padre en ese momento." `null` outside any
+  // pending confirmation.
+  const [pendingReplan, setPendingReplan] = React.useState<{
+    originPeriod: RegisteredPeriod
+    blockId: string
+    targetPeriodKey: string
+    /** Direct+deeper descendants that share the parent's CURRENT period and have their own planning — exactly the set the modal lists and the ones a "mover también" answer moves alongside the parent. Stops descending past any node that does NOT have its own planning or isn't in this same period — per Samuel: "Si eligió no mover, se mueve padre, pero hijo queda donde está, igual el nieto." */
+    ownPlanningChildren: readonly AgendaItem[]
+  } | null>(null)
+
+  /**
+   * Every descendant of `blockId`, within `originPeriod` (i.e. sharing its
+   * CURRENT period — the only way a block can appear in `originPeriod.items`
+   * at all), that has its own `Planning`. Walks depth-first and does NOT
+   * descend past a node without its own planning: a future
+   * planning-inherited child would still move automatically alongside its
+   * parent (mechanically, `replan`'s own optimistic removal already takes
+   * the whole origin period minus the moved id, so an inherited child just
+   * stops being "under" the parent visually once the parent's own
+   * occurrence moves — nothing to ask about, and nothing this list needs
+   * to name), and whatever's under IT is irrelevant to this parent's own
+   * move — Samuel's own rule reads the same way once you swap "asked" for
+   * "has its own planning": the recursion only continues through nodes
+   * that would themselves need asking about.
+   */
+  function ownPlanningDescendants(originPeriod: RegisteredPeriod, blockId: string): AgendaItem[] {
+    const out: AgendaItem[] = []
+    const directChildren = originPeriod.items.filter((i) => i.parentId === blockId)
+    for (const child of directChildren) {
+      if (!hasOwnPlanning(child)) continue
+      out.push(child)
+      out.push(...ownPlanningDescendants(originPeriod, child.blockId))
+    }
+    return out
+  }
+
+  /**
    * Cross-period move: re-plans the block at the target period's own
    * `{scale, anchor}`, then appends it to that period's own root order —
    * same "always lands at the end, never at index 0" fix `ActionsListView`'s
@@ -519,7 +583,7 @@ export function ActionsPeriodStream() {
    * wholesale, which refetches both the origin and the destination period
    * and reconciles whatever this optimistic guess got wrong.
    */
-  const replan = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
+  const replanOne = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
     const dragged = originPeriod.items.find((i) => i.blockId === blockId)
     if (!dragged) return
     const targetPeriod = periodsRef.current.get(targetPeriodKey)
@@ -544,6 +608,45 @@ export function ActionsPeriodStream() {
         notify({ tone: 'error', message: 'No se pudo mover a ese período.' })
       },
     })
+  }
+
+  /**
+   * Entry point every `onDragEnd` branch below now calls instead of
+   * `replanOne` directly — decides whether there is anything to ask about
+   * first. With no same-period, own-planning children, this is
+   * `replanOne` and nothing else; the modal genuinely never mounts for
+   * the common case (a leaf action, or a parent whose children are all in
+   * a different period already).
+   */
+  const replan = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
+    const ownPlanningChildren = ownPlanningDescendants(originPeriod, blockId)
+    if (ownPlanningChildren.length === 0) {
+      replanOne(originPeriod, blockId, targetPeriodKey)
+      return
+    }
+    setPendingReplan({ originPeriod, blockId, targetPeriodKey, ownPlanningChildren })
+  }
+
+  /**
+   * Resolves a pending confirmation — `moveChildren: true` replans the
+   * parent AND every same-period, own-planning descendant found earlier
+   * (`ownPlanningChildren`, already the full qualifying subtree, not just
+   * direct children — see `ownPlanningDescendants`'s own comment on why
+   * one answer applies recursively). `false` moves only the parent,
+   * leaving every one of those descendants exactly where they are —
+   * Samuel: "si eligió no mover, se mueve padre, pero hijo queda donde
+   * está, igual el nieto."
+   */
+  const resolvePendingReplan = (moveChildren: boolean) => {
+    if (!pendingReplan) return
+    const { originPeriod, blockId, targetPeriodKey, ownPlanningChildren } = pendingReplan
+    setPendingReplan(null)
+    replanOne(originPeriod, blockId, targetPeriodKey)
+    if (moveChildren) {
+      for (const child of ownPlanningChildren) {
+        replanOne(originPeriod, child.blockId, targetPeriodKey)
+      }
+    }
   }
 
   const dropIndicatorFor = React.useCallback(
@@ -656,7 +759,78 @@ export function ActionsPeriodStream() {
           </div>
         </SortableContext>
       </DndContext>
+
+      {pendingReplan && (
+        <MoveChildrenConfirm
+          childTitles={pendingReplan.ownPlanningChildren.map((c) => c.title)}
+          onMoveChildren={() => resolvePendingReplan(true)}
+          onMoveOnlyParent={() => resolvePendingReplan(false)}
+          onCancel={() => setPendingReplan(null)}
+        />
+      )}
     </ActionsDragProvider>
+  )
+}
+
+/**
+ * Samuel, 2026-09-08: "considero buen UI/UX si en ese caso el usuario es
+ * consultado si desea mover el planning de las sub-acciones también, así
+ * evitamos hacerle mover manualmente cada una." A plain modal — same
+ * `fixed inset-0 z-50` overlay pattern `BlockEditor.tsx`'s own overlay
+ * mode already uses — naming exactly which sub-actions are affected
+ * (Samuel's own explicit ask: "Modal simple con lista de los hijos
+ * afectados"), not a toast, because the decision genuinely branches the
+ * outcome (three real states: move everything, move only the parent, or
+ * abandon the whole move) rather than being a dismissible aside.
+ */
+function MoveChildrenConfirm({
+  childTitles,
+  onMoveChildren,
+  onMoveOnlyParent,
+  onCancel,
+}: {
+  childTitles: readonly string[]
+  onMoveChildren: () => void
+  onMoveOnlyParent: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[10vh]" onClick={onCancel}>
+      <div
+        className="w-full max-w-sm rounded-lg bg-white p-4 shadow-xl dark:bg-gray-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          Mover sub-acciones también
+        </h2>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          {childTitles.length === 1
+            ? 'Esta sub-acción está planificada para el mismo período:'
+            : `Estas ${childTitles.length} sub-acciones están planificadas para el mismo período:`}
+        </p>
+        <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-md border border-gray-100 p-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300">
+          {childTitles.map((title, i) => (
+            <li key={i} className="truncate">
+              {title || 'Sin título'}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            onClick={onMoveOnlyParent}
+            className="rounded-md px-3 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+          >
+            Solo este
+          </button>
+          <button
+            onClick={onMoveChildren}
+            className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+          >
+            Mover también
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

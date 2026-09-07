@@ -12,6 +12,7 @@ import {
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { usePeriodAt, usePeriodsIn } from '@/core/periods/use-periods'
 import { notify } from '@/core/notifications/notifications-store'
+import { useActionsPeriodStore } from './actions-period-store'
 
 jest.mock('@/hooks/use-agenda-api')
 jest.mock('@/hooks/use-schedule-api')
@@ -168,6 +169,22 @@ describe('ActionsPeriodStream', () => {
     // timezone-independent.
     const localNoon = new Date(2026, 5, 15, 12, 0, 0)
     jest.useFakeTimers().setSystemTime(localNoon)
+
+    // ActionsPeriodStream's navigation state now lives in a module-level
+    // Zustand store (actions-period-store.ts, lifted out so a topbar
+    // scale picker can reach it — nau#, 2026-09-08), which means it
+    // otherwise SURVIVES across tests in this file, unlike the old local
+    // `useState`s it replaced. Reset to the store's own defaults after
+    // the fake clock is set (not before) — `center`'s default reads
+    // `new Date()` at reset time, so resetting before faking the clock
+    // would compute it against the real wall clock instead of this
+    // suite's fixed 2026-06-15.
+    useActionsPeriodStore.setState({
+      scale: 'day',
+      center: new Date(2026, 5, 15),
+      past: 3,
+      future: 1,
+    })
 
     setCompletionMutate = jest.fn()
     reorderMutate = jest.fn()
@@ -513,6 +530,134 @@ describe('ActionsPeriodStream', () => {
     })
   })
 
+  describe('cross-period move: confirming whether same-period children move too', () => {
+    // Samuel, 2026-09-08: moving a parent with children whose OWN planning
+    // sits in the same period should ask before moving them too; children
+    // with no planning of their own (not yet a real case — see
+    // ActionsPeriodStream.tsx's own `hasOwnPlanning` comment) move
+    // automatically, with no question. Every child fixture below has its
+    // own `Planning` implicitly, per makeAgendaItem's own shape (a plain
+    // AgendaItem — there is no way to express "no own planning" in the
+    // contract yet), so this exercises exactly the "always ask" path that
+    // is real today.
+    beforeEach(() => {
+      agendaByDay.set('2026-06-15', [
+        makeAgendaItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeAgendaItem({ blockId: 'child-1', title: 'Child one', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeAgendaItem({ blockId: 'child-2', title: 'Child two', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
+      ])
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const headerId = this.getAttribute?.('data-period-drop-id')
+        if (headerId === 'period:day:2026-06-14') return rect(0)
+        return rect(200)
+      })
+    })
+    afterEach(() => jest.restoreAllMocks())
+
+    const dragParentToYesterday = () => {
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'parent@2026-06-15T00:00:00.000Z' } }))
+      const event = {
+        active: { id: 'parent@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(0) } } },
+        over: { id: 'period:day:2026-06-14', rect: rect(0) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+    }
+
+    it('does NOT move the parent immediately when it has same-period children — a confirmation shows first', () => {
+      render(<ActionsPeriodStream />)
+      dragParentToYesterday()
+      // No upsertPlanning call yet — the parent's own move is deferred
+      // until the modal is answered, not applied optimistically ahead of
+      // the question the way a childless move already is.
+      expect(upsertPlanningMutate).not.toHaveBeenCalled()
+      expect(screen.getByText('Mover sub-acciones también')).toBeInTheDocument()
+    })
+
+    it('lists every affected child\'s own title in the confirmation', () => {
+      render(<ActionsPeriodStream />)
+      dragParentToYesterday()
+      expect(screen.getByText('Child one')).toBeInTheDocument()
+      expect(screen.getByText('Child two')).toBeInTheDocument()
+    })
+
+    it('"Solo este" moves only the parent, leaving both children exactly where they were', () => {
+      render(<ActionsPeriodStream />)
+      dragParentToYesterday()
+      fireEvent.click(screen.getByText('Solo este'))
+
+      expect(upsertPlanningMutate).toHaveBeenCalledTimes(1)
+      expect(upsertPlanningMutate).toHaveBeenCalledWith(
+        expect.objectContaining({ blockId: 'parent', anchor: '2026-06-14T00:00:00' }),
+        expect.anything(),
+      )
+      expect(screen.getByText('Child one')).toBeInTheDocument()
+      expect(screen.getByText('Child two')).toBeInTheDocument()
+    })
+
+    it('"Mover también" moves the parent AND every same-period child', () => {
+      render(<ActionsPeriodStream />)
+      dragParentToYesterday()
+      fireEvent.click(screen.getByText('Mover también'))
+
+      expect(upsertPlanningMutate).toHaveBeenCalledTimes(3)
+      for (const blockId of ['parent', 'child-1', 'child-2']) {
+        expect(upsertPlanningMutate).toHaveBeenCalledWith(
+          expect.objectContaining({ blockId, anchor: '2026-06-14T00:00:00' }),
+          expect.anything(),
+        )
+      }
+    })
+
+    it('dismissing the confirmation (clicking outside) cancels the whole move — nothing moves', () => {
+      render(<ActionsPeriodStream />)
+      dragParentToYesterday()
+      // The outer overlay itself is the cancel target — clicking the
+      // dialog's own content stops propagation precisely so this doesn't
+      // also fire when interacting with the list or buttons inside it.
+      fireEvent.click(screen.getByText('Mover sub-acciones también').closest('.fixed')!)
+
+      expect(upsertPlanningMutate).not.toHaveBeenCalled()
+      expect(screen.queryByText('Mover sub-acciones también')).not.toBeInTheDocument()
+    })
+
+    it('a parent with NO same-period children moves immediately — no confirmation at all', () => {
+      agendaByDay.set('2026-06-15', [
+        makeAgendaItem({ blockId: 'lone-action', title: 'Lone action', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+      ])
+      render(<ActionsPeriodStream />)
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'lone-action@2026-06-15T00:00:00.000Z' } }))
+      const event = {
+        active: { id: 'lone-action@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(0) } } },
+        over: { id: 'period:day:2026-06-14', rect: rect(0) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+
+      expect(upsertPlanningMutate).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Mover sub-acciones también')).not.toBeInTheDocument()
+    })
+
+    it('a grandchild in the same period is included recursively when its own parent is also included', () => {
+      agendaByDay.set('2026-06-15', [
+        makeAgendaItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeAgendaItem({ blockId: 'child-1', title: 'Child one', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeAgendaItem({ blockId: 'grandchild', title: 'Grandchild', parentId: 'child-1', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
+      ])
+      render(<ActionsPeriodStream />)
+      dragParentToYesterday()
+      expect(screen.getByText('Child one')).toBeInTheDocument()
+      expect(screen.getByText('Grandchild')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByText('Mover también'))
+      expect(upsertPlanningMutate).toHaveBeenCalledTimes(3)
+      expect(upsertPlanningMutate).toHaveBeenCalledWith(
+        expect.objectContaining({ blockId: 'grandchild' }),
+        expect.anything(),
+      )
+    })
+  })
+
   describe('cross-period: dropping directly onto a row in a DIFFERENT open period', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
@@ -539,7 +684,10 @@ describe('ActionsPeriodStream', () => {
       // it must be opened by clicking its header first — but the whole
       // point here is a drop reaching a row that's already visible in
       // another open period, so open it.
-      fireEvent.click(screen.getByText('2026-06-16'))
+      // Weekday-prefixed since periodLabel (PeriodBlock.tsx, nau#: "quiero
+      // agregar el día de la semana en el nombre del periodo") — June 16,
+      // 2026 is a Tuesday ("martes").
+      fireEvent.click(screen.getByText('martes, 2026-06-16'))
 
       act(() => capturedHandlers!.onDragStart({ active: { id: 'today-item@2026-06-15T00:00:00.000Z' } }))
       const event = {
