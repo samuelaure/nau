@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play, Trash2 } from 'lucide-react'
@@ -537,61 +538,74 @@ export function ActionRow({
 
       {/* Right-click menu — Cancelar/Mover a mañana/Mover a esta semana/
           Eliminar, at the cursor's own position (`fixed`, not anchored to
-          any control on the row). Rendered outside the row's own flex
-          flow deliberately — `fixed` positioning needs no participation
-          in this row's layout, and keeping it as a sibling here (rather
-          than a portal to `document.body`) is enough since it only ever
-          needs to render above this row's own siblings, which z-20
-          already guarantees against every other row's own stacking
-          context. */}
-      {menuPosition && (
-        <div
-          ref={menuRef}
-          style={{ left: menuPosition.x, top: menuPosition.y }}
-          className="fixed z-20 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
-        >
-          <button
-            onClick={() => {
-              setMenuPosition(null)
-              onCancel()
-            }}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          any control on the row).
+
+          Portaled to `document.body`, not rendered as a sibling here —
+          Samuel, 2026-09-16: "el fondo del menú desplegable... parece no
+          tener fondo, es incómodo de ver porque sus textos se sobreponen a
+          los que están detrás." Root cause, confirmed against MDN's own
+          stacking-context rules rather than assumed: this row's own root
+          carries `transform` (dnd-kit's `CSS.Transform.toString`), and any
+          `transform` other than `none` makes its element the containing
+          block for `position: fixed` descendants — exactly like `position:
+          absolute` would behave. That silently re-scoped this menu's
+          `fixed` positioning to THIS row's own stacking context instead of
+          the viewport, so any row rendered later in the DOM (further down
+          the list) painted its own stacking context on top of the menu
+          regardless of `z-20` — z-index only wins comparisons within the
+          SAME stacking context, never across two different ones. A portal
+          sidesteps the whole problem: the menu becomes a direct child of
+          `<body>`, with no transformed ancestor to get trapped inside. */}
+      {menuPosition &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{ left: menuPosition.x, top: menuPosition.y }}
+            className="fixed z-20 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
           >
-            <X className="h-3.5 w-3.5" />
-            Cancelar
-          </button>
-          <button
-            onClick={() => {
-              setMenuPosition(null)
-              onMoveToTomorrow()
-            }}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-          >
-            <CalendarClock className="h-3.5 w-3.5" />
-            Mover a mañana
-          </button>
-          <button
-            onClick={() => {
-              setMenuPosition(null)
-              onMoveToThisWeek()
-            }}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-          >
-            <CalendarClock className="h-3.5 w-3.5" />
-            Mover a esta semana
-          </button>
-          <button
-            onClick={() => {
-              setMenuPosition(null)
-              onDelete()
-            }}
-            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Eliminar
-          </button>
-        </div>
-      )}
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                onCancel()
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              <X className="h-3.5 w-3.5" />
+              Cancelar
+            </button>
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                onMoveToTomorrow()
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              Mover a mañana
+            </button>
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                onMoveToThisWeek()
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              Mover a esta semana
+            </button>
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                onDelete()
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
