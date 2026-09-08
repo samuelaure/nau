@@ -10,6 +10,7 @@ import { Sidebar } from './sidebar'
 import { useShellStore } from './shell-store'
 import { useWorkspaceStore } from '@/core/identity/workspace-store'
 import { useNotesViewStore } from '@/components/notes/notes-view-store'
+import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.9nau.com'
 const BOT_USERNAME = process.env.NEXT_PUBLIC_BOT_USERNAME ?? 'zazu_bot'
@@ -29,6 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hydrateFromStorage = useShellStore((s) => s.hydrateFromStorage)
   const hydrateWorkspaceFromStorage = useWorkspaceStore((s) => s.hydrateFromStorage)
   const hydrateNotesViewFromStorage = useNotesViewStore((s) => s.hydrateFromStorage)
+  const hydrateActionsPeriodFromStorage = useActionsPeriodStore((s) => s.hydrateFromStorage)
 
   const mainRef = React.useRef<HTMLDivElement>(null)
   const [isScrolled, setIsScrolled] = React.useState(false)
@@ -47,6 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     hydrateFromStorage()
     hydrateWorkspaceFromStorage()
     hydrateNotesViewFromStorage()
+    hydrateActionsPeriodFromStorage()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

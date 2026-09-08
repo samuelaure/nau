@@ -6,6 +6,8 @@ import { BlockEventsService } from '../blocks/block-events.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspaceTimeService } from '../time/workspace-time.service';
 import { OccurrencesService } from '../time/occurrences.service';
+import { KindRegistryService } from '../core/kinds/kind-registry.service';
+import { SystemRegistry, gregorian } from '@nau/time';
 
 jest.mock('@prisma/client', () => ({
   PrismaClient: jest.fn().mockImplementation(() => ({})),
@@ -62,7 +64,7 @@ const plannedBlock = (over: {
 const occurrenceOf = (
   block: ReturnType<typeof plannedBlock>,
   at: string,
-  over: Partial<{ projected: boolean; moved: boolean; overdue: number }> = {},
+  over: Partial<{ projected: boolean; moved: boolean; overdue: number; occurrenceCount: number }> = {},
 ) => ({
   blockId: block.id,
   occurrenceAt: new Date(at),
@@ -75,6 +77,7 @@ const occurrenceOf = (
   to: block.planning.to,
   recurring: Boolean(block.planning.recurrence),
   overdue: over.overdue ?? 0,
+  occurrenceCount: over.occurrenceCount ?? 1,
 });
 
 describe('AgendaService — meaning on top of Time', () => {
@@ -85,12 +88,14 @@ describe('AgendaService — meaning on top of Time', () => {
   let blocks: jest.Mocked<BlocksService>;
   let events: jest.Mocked<BlockEventsService>;
   let inView: jest.Mock;
+  let resolveContext: jest.Mock;
 
   beforeEach(async () => {
     blockFindMany = jest.fn().mockResolvedValue([]);
     eventFindMany = jest.fn().mockResolvedValue([]);
     planningFindUnique = jest.fn().mockResolvedValue({ recurrence: null });
     inView = jest.fn().mockResolvedValue([]);
+    resolveContext = jest.fn().mockResolvedValue({ timezone: 'UTC', config: { firstDayOfWeek: 1 } });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -121,14 +126,30 @@ describe('AgendaService — meaning on top of Time', () => {
         {
           // Pinned to UTC with an ISO-Monday week so expected instants stay
           // readable. Which day opens a week is Time's answer, not this one's.
+          //
+          // `registry_` backed by a real `SystemRegistry` seeded with the real
+          // `gregorian` system, not a hand-rolled fake — `forPeriod`/`forRange`
+          // now resolve periods through the registry (nau#64: replaced the
+          // `gregorianPeriodAt` import), so the mock needs a system that
+          // actually answers `periodAt`, and the real one is no more work to
+          // wire than a stub would be.
           provide: WorkspaceTimeService,
           useValue: {
-            resolveContext: jest
-              .fn()
-              .mockResolvedValue({ timezone: 'UTC', config: { firstDayOfWeek: 1 } }),
+            resolveContext,
+            registry_: () => new SystemRegistry([gregorian]),
           },
         },
         { provide: OccurrencesService, useValue: { inView } },
+        {
+          // `schedulableTypes()` (nau#64) replaces the old hardcoded
+          // `AGENDA_TYPES` — every fixture block in this file is an
+          // 'action' or 'habit', so those are the two kinds declared here.
+          // The one test that plants a 'note' (line ~531) doesn't rely on
+          // this filter to exclude it; it stubs `blockFindMany` to return
+          // nothing regardless, so it stays correct either way.
+          provide: KindRegistryService,
+          useValue: { withCapability: () => [{ id: 'action' }, { id: 'habit' }] },
+        },
       ],
     }).compile();
 
@@ -617,6 +638,36 @@ describe('AgendaService — meaning on top of Time', () => {
       // The day is resolved server-side: an instant only becomes a day once you
       // know where it is being lived, and slicing an ISO string answers for UTC.
       expect(result.items[0]!.day).toBe('2026-08-19');
+    });
+
+    // nau#162: `toISOString().slice(0, 10)` on a period's own UTC-encoded
+    // `interval.start` reads the WRONG calendar day for any workspace east
+    // of UTC — local midnight for such a workspace is still the previous
+    // UTC day. Every other test in this file runs against the UTC mock
+    // above (where the bug is invisible: UTC midnight IS the UTC day), so
+    // this is the one place a non-UTC workspace is actually exercised.
+    it('resolves the correct calendar day for a workspace east of UTC — nau#162', async () => {
+      resolveContext.mockResolvedValue({ timezone: 'Europe/Madrid', config: { firstDayOfWeek: 1 } });
+      const block = plannedBlock({ id: 'x' });
+      // 14:37 Madrid time (UTC+2 in September) on the 7th — unambiguously
+      // the 7th locally. The bug this guards doesn't depend on the hour of
+      // day at all: Madrid midnight on the 7th is 2026-09-06T22:00Z
+      // regardless of what instant within the 7th is being asked about, so
+      // `interval.start.toISOString().slice(0, 10)` always read "06" for
+      // any Madrid-local instant on the 7th, confirmed directly against
+      // the real gregorian.periodAt before writing this fix.
+      given([{ block, at: '2026-09-07T12:37:00.000Z' }]);
+
+      const result = await service.forRange({
+        userId: 'u1',
+        workspaceId: 'ws-1',
+        from: '2026-09-01',
+        to: '2026-09-10',
+        scale: 'day',
+        now: new Date('2026-09-07T12:00:00.000Z'),
+      });
+
+      expect(result.items[0]!.day).toBe('2026-09-07');
     });
   });
 });

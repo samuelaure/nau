@@ -1,18 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import {
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  rectIntersection,
-  useSensor,
-  useSensors,
-  type DragStartEvent,
-  type DragMoveEvent,
-  type DragEndEvent,
-} from '@dnd-kit/core'
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Plus, GripVertical, ChevronRight } from 'lucide-react'
 import {
   useAgenda,
@@ -30,9 +18,11 @@ import {
 } from '@/actions/use-action-items'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
-import { toKey } from '@/actions/periods'
+import { toKey, type Granularity } from '@/actions/periods'
 import { ActionRow } from './ActionRow'
 import { BlockEditor } from '@/components/editor/BlockEditor'
+import { useActionsDrag, type RegisteredPeriod } from './actions-drag-context'
+import { useActionsPeriodStore } from './actions-period-store'
 import type { Block } from '@9nau/types'
 
 /**
@@ -55,15 +45,57 @@ const isRootItem = (item: AgendaItem, owed: ReadonlySet<string>): boolean => !it
  * tmp/flows/IMPLEMENTATION-PLAN.md §4 for the full design log and the
  * decisions this component embodies.
  *
- * Deliberately does not touch `Dashboard.tsx`/`ActionsSection.tsx`/
- * `EditableItem.tsx` — those still serve the quarantined "ActionsSection"
- * tab (content-topbar.tsx) until nau#146 consolidates them.
- */
-export function ActionsListView({ date }: { date: Date }) {
-  const activeWorkspaceId = useActiveWorkspaceId()
-  const dateKey = toKey(date)
+ * `Dashboard.tsx`/`ActionsSection.tsx`/`EditableItem.tsx` and their own
+ * "ActionsSection"/"AgendaView"/"HomeCapture" tabs — the parallel
+ * "actions" implementation this component's own arrival was meant to
+ * replace — were deleted outright 2026-09-15, once this component's
+ * function fully covered what they did (Samuel: "los revisé y sus
+ * funciones ya fueron absorbidas en su totalidad").
+ *
 
-  const { data, isLoading, isError } = useAgenda({ date: dateKey, scale: 'day', workspaceId: activeWorkspaceId ?? undefined })
+ * `scale`/`anchor`, not a fixed `date: Date` — generalized so a period-view
+ * container (the jerárquico-expandible pattern PeriodBlock.tsx's legacy
+ * already proved, one instance per visible period — day, week, whichever)
+ * can mount one of these per period it shows, each fully autonomous in its
+ * own data (its own `useAgenda`, its own optimistic `order`), but sharing
+ * ONE drag-and-drop context with every other visible period —
+ * `actions-drag-context.tsx`'s own comment explains why: a `DndContext`
+ * cannot sense a drag that started in a sibling one, so cross-period
+ * dragging (Samuel, 2026-09-07: "quiero poder mover una acción entre
+ * días") needs exactly one `DndContext`, owned by `ActionsPeriodStream`,
+ * with every period's rows registered into it. `scale: 'day'` was the
+ * only value ever passed before scale/anchor existed — the default keeps
+ * every existing call site correct with no edit.
+ *
+ * Must be mounted inside an `ActionsDragProvider` (`ActionsPeriodStream`
+ * provides one) — `useActionsDrag()` throws otherwise, deliberately: a
+ * list silently rendering with no drag participation at all is a much
+ * harder bug to notice than an immediate, named error.
+ */
+export function ActionsListView({
+  anchor,
+  scale = 'day',
+}: {
+  anchor: Date
+  scale?: Granularity
+}) {
+  const activeWorkspaceId = useActiveWorkspaceId()
+  const dateKey = toKey(anchor)
+  const periodKey = `${scale}:${dateKey}`
+
+  // Both toggles live in the stream-wide store (ActionsPeriodControls, in
+  // the topbar) — Samuel, 2026-09-11, explicitly asked for them there
+  // rather than per-block, matching how `scale`/`center` already apply to
+  // every visible period at once.
+  const showSubPeriods = useActionsPeriodStore((s) => s.showSubPeriods)
+  const showCompleted = useActionsPeriodStore((s) => s.showCompleted)
+
+  const { data, isLoading, isError } = useAgenda({
+    date: dateKey,
+    scale,
+    workspaceId: activeWorkspaceId ?? undefined,
+    includeSubPeriods: showSubPeriods,
+  })
   // useAgenda's AgendaItem carries only what a row needs to render+order —
   // title, estimateMinutes, priority. Opening one in BlockEditor needs the
   // real Block.properties (body text, everything else the item carries),
@@ -86,13 +118,59 @@ export function ActionsListView({ date }: { date: Date }) {
   // Held locally so a drag lands instantly; the next fetch replaces it with
   // the server's own order — same pattern AgendaView.tsx already uses.
   const [order, setOrder] = React.useState<AgendaItem[]>([])
+  // blockIds of rows this view created itself and hasn't finished
+  // reconciling yet — see `pendingLocalRef`'s own comment just below for
+  // why the sync effect needs this at all, not just `handleAddAction`'s
+  // own optimistic `setOrder`.
+  const pendingLocalRef = React.useRef<Set<string>>(new Set())
   // useAgenda already scopes to Actions' own block types server-side
   // (AGENDA_TYPES: 'actions.item'/'action'/'habit' —
   // apps/api/src/agenda/agenda.service.ts; 'appointment' retired per
   // nau#139, now actions.item with properties.isFixed) — no client-side
   // filter needed, and filtering to the literal string 'action' here would
   // have silently dropped habits, which this list should show too.
-  React.useEffect(() => setOrder(data?.items ?? []), [data?.items])
+  //
+  // NOT a bare `setOrder(data?.items ?? [])` — that was a real bug, Samuel
+  // 2026-09-14: "+ Add action" mounted the new row focused and editable,
+  // then it visibly lost focus and reverted to "Sin título" a few hundred
+  // ms later, before the user had typed more than a couple characters.
+  // Root cause, confirmed live (Playwright, instrumented mount/unmount
+  // logging): `useCreateActionItem`'s own `onSuccess` invalidates
+  // `['agenda']` immediately once the block exists — which is BEFORE
+  // `handleAddAction`'s own `upsertPlanning`/`reorder` calls finish, since
+  // those haven't even started yet at that point. The resulting background
+  // refetch's `data.items` lands with no schedule for the brand new block
+  // yet (it hasn't been planned), so a plain "replace order with whatever
+  // the server just said" wiped the still-local, still-being-typed-into
+  // optimistic row out from under the still-mounted, still-focused
+  // textarea — a real unmount, not just a value change, confirmed via a
+  // mount-only-once effect logging in ActionRow. React never blurs a
+  // still-mounted element for its own reasons; the row disappearing out
+  // from under the DOM node was what did it.
+  //
+  // The fix: MERGE incoming server data with whatever's still pending
+  // locally, rather than replacing wholesale. A pending row is kept
+  // exactly as it locally stands (never overwritten by a same-id server
+  // row either — the local optimistic copy is more current for anything
+  // still being typed) until `handleAddAction`'s own reconciliation
+  // clears it from `pendingLocalRef` once the create+plan+reorder chain
+  // actually finishes — at which point the NEXT sync naturally adopts the
+  // server's own copy, same as before this fix for every row that was
+  // never pending in the first place.
+  React.useEffect(() => {
+    const incoming = data?.items ?? []
+    if (pendingLocalRef.current.size === 0) {
+      setOrder(incoming)
+      return
+    }
+    const incomingIds = new Set(incoming.map((i) => i.blockId))
+    setOrder((prev) => {
+      const stillPendingLocalRows = prev.filter(
+        (i) => pendingLocalRef.current.has(i.blockId) && !incomingIds.has(i.blockId),
+      )
+      return [...incoming, ...stillPendingLocalRows]
+    })
+  }, [data?.items])
 
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(new Set())
   const [openBlockId, setOpenBlockId] = React.useState<string | null>(null)
@@ -119,213 +197,6 @@ export function ActionsListView({ date }: { date: Date }) {
   // lifetime, so nothing here goes stale as `order` changes shape later.
   const clientRowIdsRef = React.useRef<Map<string, string>>(new Map())
 
-  const sensors = useSensors(
-    // Same threshold AgendaRow uses — small enough a real drag still feels
-    // immediate, large enough a tap on the checkbox is never read as one.
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  )
-
-  const ids = React.useMemo(() => order.map((i) => `${i.blockId}@${i.occurrenceAt}`), [order])
-
-  /**
-   * Which drop zone the pointer is over right now: `{ overId, band }`, or
-   * `null` when nothing is being dragged or the pointer isn't over any row.
-   * Computed live in `onDragMove` from each row's *original* (pre-drag,
-   * unshifted) rect — captured once in `onDragStart` — never from `over.rect`
-   * mid-drag. `over.rect` reflects whatever `verticalListSortingStrategy`'s
-   * live-reorder transform has already done to the row, which is exactly
-   * the moving target that made "on" undetectable before this rewrite: as
-   * neighboring rows shift to make way, the row currently nearest the
-   * cursor keeps sliding out from under it, so its *center* — what the old
-   * closestCenter-based calculation compared against — never holds still
-   * long enough to land in the middle band. Rows' original positions don't
-   * move (only their visual transform does), so comparing against those
-   * gives a stable answer throughout the whole gesture.
-   */
-  const [dropTarget, setDropTarget] = React.useState<{ overId: string; band: 'above' | 'below' | 'on' } | null>(null)
-  const originalRectsRef = React.useRef<Map<string, DOMRect>>(new Map())
-  // Every blockId a drag currently in progress must refuse as a target —
-  // the dragged item itself, plus every one of its own descendants at any
-  // depth (see `forbiddenTargets`'s own comment on why nesting/reordering
-  // into either is refused, not just the direct nest). Snapshotted once in
-  // onDragStart (descendantsOf reads live `order`, correct as of drag
-  // start; the tree can't restructure mid-drag anyway) and read by both
-  // onDragMove (to withhold any indicator over a forbidden row) and
-  // onDragEnd (never trust the UI alone for a rule this consequential —
-  // see its own comment there).
-  const forbiddenTargetsRef = React.useRef<Set<string>>(new Set())
-
-  /** `"blockId@occurrenceAt"` → `blockId` — the id `useSortable`'s active/over carry vs. the plain id `descendantsOf`/`order` key on. */
-  const blockIdOf = (rowId: string) => rowId.split('@')[0]!
-
-  const onDragStart = (event: DragStartEvent) => {
-    const rects = new Map<string, DOMRect>()
-    for (const id of ids) {
-      const node = document.querySelector(`[data-action-row-id="${CSS.escape(id)}"]`)
-      if (node) rects.set(id, node.getBoundingClientRect())
-    }
-    originalRectsRef.current = rects
-
-    const draggedBlockId = blockIdOf(String(event.active.id))
-    // A parent can't become a child of its own child at any depth, and — by
-    // the same logic — can't be reordered "into" that subtree either: an
-    // ancestor moving among its own descendants is not a meaningful
-    // position, it's the same cycle wearing "sibling" instead of "child".
-    // Cycle prevention lives here, not just in onDragEnd, precisely so the
-    // indicator itself never lights up over a forbidden row — Samuel's own
-    // framing: refusing silently, with no drop-place indicator at all, IS
-    // the signal that the move isn't allowed, not an error toast after the
-    // fact once the group has already vanished behind a real cycle.
-    forbiddenTargetsRef.current = new Set([draggedBlockId, ...Array.from(descendantsOf(draggedBlockId))])
-  }
-
-  const bandFor = (pointerCenter: number, rect: DOMRect): 'above' | 'below' | 'on' => {
-    const band = rect.height * 0.25
-    if (pointerCenter < rect.top + band) return 'above'
-    if (pointerCenter > rect.bottom - band) return 'below'
-    return 'on'
-  }
-
-  const onDragMove = (event: DragMoveEvent) => {
-    const { active, over } = event
-    if (!over || active.id === over.id || forbiddenTargetsRef.current.has(blockIdOf(String(over.id)))) {
-      setDropTarget(null)
-      return
-    }
-    const draggedRect = active.rect.current.translated
-    const targetRect = originalRectsRef.current.get(String(over.id))
-    if (!draggedRect || !targetRect) {
-      setDropTarget(null)
-      return
-    }
-    const pointerCenter = draggedRect.top + draggedRect.height / 2
-    const band = bandFor(pointerCenter, targetRect)
-    // Reordering (above/below) never crosses the completed/pending line —
-    // Samuel: "la función y el indicador visual de sorting... entre grupos
-    // no debería existir." Nesting ("on") is unaffected: a pending action
-    // can be dragged into a completed one and vice versa freely, since
-    // nesting is about the tree, not about either item's completion state.
-    // Same shape as the cycle guard above (withhold the indicator itself,
-    // not just refuse on drop) — silence is what tells the user the move
-    // isn't offered, rather than a drop that visibly clamps somewhere else.
-    if (band !== 'on') {
-      const draggedItem = order.find((o) => o.blockId === blockIdOf(String(active.id)))
-      const targetItem = order.find((o) => o.blockId === blockIdOf(String(over.id)))
-      if (draggedItem && targetItem && draggedItem.done !== targetItem.done) {
-        setDropTarget(null)
-        return
-      }
-    }
-    setDropTarget({ overId: String(over.id), band })
-  }
-
-  // No live-reorder animation, ever — `sortingStrategy` always returns
-  // `null`. This is a real, known dnd-kit incompatibility, not a bug in the
-  // band math: `verticalListSortingStrategy` and "drop onto a row to nest
-  // it" are two features that want the same gesture to mean different
-  // things. The strategy computes every row's transform every frame from
-  // the live active/over rects so that OTHER rows visibly slide out of the
-  // way — which is exactly right for pure reordering, and exactly wrong
-  // here, because the row a user is trying to nest *into* is one of the
-  // rows sliding away from the cursor, fighting the "acercar el item
-  // arrastrado a otra acción" gesture the whole feature exists for. Three
-  // things were tried and measured (Playwright, a real Chromium instance)
-  // before landing here:
-  //   1. `useSortable`'s own `disabled` on the target row alone — only
-  //      stops a row from being *picked up*, not from having its position
-  //      recalculated as a neighbor makes way for the drag.
-  //   2. Freezing `SortableContext`'s `items` array — measured live: the
-  //      target row still carried a real `translate3d(0px, -38px, 0px)`
-  //      transform with the array frozen. The strategy doesn't only react
-  //      to the `items` array changing; it recomputes from live rects
-  //      regardless of the array's contents.
-  //   3. Returning `null` only while the pointer's own band is "on" —
-  //      measured correct for the one row being hovered in isolation
-  //      (Playwright), but the *transition* into and out of that state is
-  //      where the real problem was: right up to the moment "on" kicks in,
-  //      neighbors are still actively sliding to make room, so the target
-  //      keeps moving out from under the cursor on approach — which is
-  //      exactly Samuel's report ("los demás items se mueven en vivo... es
-  //      difícil el drag-into"). Isolating the already-"on" row and
-  //      measuring it static proved nothing about the approach, the same
-  //      gap that made bug #2 look fixed in isolation while the real
-  //      layout still moved.
-  // The actual fix Notion/Linear/VSCode's explorer all converge on for
-  // this exact conflict: never animate rows sliding apart during the drag
-  // at all. Every row stays exactly where it started, full stop; the drop
-  // zone communicates entirely through `dropIndicator` (the line above/
-  // below, or the "on" highlight) already rendered by ActionRow. The
-  // reorder itself still happens — just once, on drop (`onDragEnd`
-  // below), not as a live preview.
-  const sortingStrategy: typeof verticalListSortingStrategy = () => null
-
-  const onDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event
-    const resolvedDropTarget = dropTarget
-    setDropTarget(null)
-    if (!over || active.id === over.id || !resolvedDropTarget) return
-    // Defense in depth, not the primary guard — onDragMove already
-    // withholds `dropTarget` for a forbidden row, so this should be
-    // unreachable in the normal gesture. Kept anyway: a rule serious
-    // enough to make "a whole group disappeared" (the real incident this
-    // exists for) must not depend solely on `dropTarget` state having been
-    // computed correctly on every intermediate frame.
-    if (forbiddenTargetsRef.current.has(blockIdOf(String(over.id)))) return
-    const from = ids.indexOf(String(active.id))
-    const to = ids.indexOf(String(over.id))
-    if (from < 0 || to < 0) return
-
-    if (resolvedDropTarget.band === 'on') {
-      const targetBlockId = order[to].blockId
-      const draggedBlockId = order[from].blockId
-      // Dropping an item onto itself, or onto its own current parent
-      // (already nested exactly there), is a no-op — not an error, just
-      // nothing to do.
-      if (targetBlockId === draggedBlockId || order[from].parentId === targetBlockId) return
-      updateActionItem.mutate(
-        { id: draggedBlockId, body: { parentId: targetBlockId } },
-        {
-          onError: () =>
-            notify({
-              tone: 'error',
-              message: 'No se pudo convertir en sub-acción.',
-              action: {
-                label: 'Reintentar',
-                onClick: () => updateActionItem.mutate({ id: draggedBlockId, body: { parentId: targetBlockId } }),
-              },
-            }),
-        },
-      )
-      // Expand the new parent so the just-nested item is visible immediately
-      // — nesting something and hiding it in the same gesture would read as
-      // the drop having failed.
-      setExpandedIds((prev) => new Set(prev).add(targetBlockId))
-      return
-    }
-
-    // Reordering (above/below) never crosses the completed/pending line —
-    // onDragMove already withholds `dropTarget` for exactly that case (see
-    // its own comment), so by the time a band other than "on" reaches here,
-    // `order[from].done === order[to].done` always holds. Nesting ("on",
-    // handled above) is the one gesture allowed to freely cross that line —
-    // a pending action can be dragged into a completed one and vice versa,
-    // since nesting is about the tree, not either item's completion state.
-    const previousOrder = order
-    const next = arrayMove(order, from, to)
-    setOrder(next)
-    const blockIds = Array.from(new Set(next.map((i) => i.blockId)))
-    reorder.mutate(
-      { blockIds, workspaceId: activeWorkspaceId ?? undefined },
-      {
-        onError: () => {
-          setOrder(previousOrder)
-          notify({ tone: 'error', message: 'No se pudo reordenar. Se restauró el orden anterior.' })
-        },
-      },
-    )
-  }
-
   /**
    * Completed siblings first, then pending ones — repeated at every level
    * (root and every sub-list), each group scoped to its own siblings so a
@@ -344,21 +215,35 @@ export function ActionsListView({ date }: { date: Date }) {
    * the completed group's sortOrder range it lands by default).
    *
    * Presentation-only: this never touches `order`/`sortOrder` or the ids
-   * `onDragEnd` computes `from`/`to` against — those keep reading the flat,
-   * ungrouped `order` array exactly as before, so the reorder mutation
-   * (which rewrites every block's sortOrder from that flat array — see
-   * onDragEnd below) stays correct regardless of how a group is drawn.
+   * the shared drag context computes `from`/`to` against — those keep
+   * reading the flat, ungrouped `order` array exactly as before, so the
+   * reorder mutation (which rewrites every block's sortOrder from that
+   * flat array) stays correct regardless of how a group is drawn.
+   *
+   * `showCompleted: false` drops the completed group entirely, right here
+   * — same presentation-only guarantee: `order`/`descendantsOf`/the drag
+   * context's own registered `items` are untouched, so a completed item
+   * hidden by this toggle can still be dragged onto (it's just not drawn),
+   * and re-enabling the toggle shows it again with no data round-trip.
    */
   const groupByCompletion = (items: AgendaItem[]): AgendaItem[] => {
     const completed = items.filter((i) => i.done)
     const pending = items.filter((i) => !i.done)
-    return [...completed, ...pending]
+    return showCompleted ? [...completed, ...pending] : pending
   }
 
   // Rows to draw as a tree — see isRootItem's own comment for the root rule.
   const { roots, childrenOf, descendantsOf } = React.useMemo(() => {
-    const owed = new Set(order.map((o) => o.blockId))
-    const rootItems = order.filter((o) => isRootItem(o, owed))
+    // `owed` is the set of blockIds a child can actually be nested under —
+    // narrowed to VISIBLE ones (respecting `showCompleted`) rather than
+    // every blockId in `order`, so a pending child of a completed (now
+    // hidden) parent draws at root instead of disappearing along with it.
+    // Without this, turning the "completadas" toggle off would silently
+    // hide not just completed rows but every pending descendant of one —
+    // the same orphaning isRootItem's own comment already describes for a
+    // parent outside the period, just triggered by a different filter.
+    const owed = new Set(order.filter((o) => showCompleted || !o.done).map((o) => o.blockId))
+    const rootItems = order.filter((o) => isRootItem(o, owed) && (showCompleted || !o.done))
     const byParent = new Map<string, AgendaItem[]>()
     for (const item of order) {
       if (!item.parentId) continue
@@ -388,7 +273,8 @@ export function ActionsListView({ date }: { date: Date }) {
       childrenOf: (blockId: string) => groupByCompletion(byParent.get(blockId) ?? []),
       descendantsOf,
     }
-  }, [order])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, showCompleted])
 
   const moveToScale = (blockId: string, scale: 'day' | 'week', daysAhead: number) => {
     const anchor = new Date()
@@ -453,6 +339,102 @@ export function ActionsListView({ date }: { date: Date }) {
     )
   }
 
+  // --- Shared cross-period drag registration -----------------------------
+  //
+  // Registers this period's own rows into the ActionsPeriodStream-owned
+  // drag context, in place of what used to be a local DndContext. Reads
+  // `dropIndicatorFor` back from the same context — the row-level visual
+  // contract (`ActionRow`'s `dropIndicator` prop) is unchanged; only who
+  // computes it moved up a level. See actions-drag-context.tsx for why.
+  const drag = useActionsDrag()
+
+  const setOrderUpdater = React.useCallback((updater: (prev: AgendaItem[]) => AgendaItem[]) => {
+    setOrder(updater)
+  }, [])
+
+  // NOT `useCallback([reorder, activeWorkspaceId])`/`[updateActionItem]` —
+  // tried first, and the actual cause of a real infinite render loop,
+  // confirmed live (Playwright, dev-login bypass): "Maximum update depth
+  // exceeded" inside ActionsListView. React Query's mutation hooks
+  // (`useReorderAgenda`, `useUpdateActionItem`, …) do not guarantee their
+  // returned object keeps the same identity across renders — confirmed by
+  // this exact symptom appearing only against the real hooks, never
+  // against this file's own test mocks (which always return one fixed
+  // object). A `useCallback` depending on `reorder`/`updateActionItem`
+  // therefore got a new identity on every render, which re-ran the
+  // registration effect below (they're in ITS deps too), which called
+  // `drag.registerPeriod` → `forceIdsRecompute()` → forced another render
+  // of this whole subtree → a new `reorder` identity again → forever.
+  //
+  // The fix: read the current mutation hooks through refs, updated every
+  // render but never themselves triggering one, so `reorderWithin`/
+  // `nestWithin` are stable function identities for the effect below to
+  // depend on, while still always calling whichever mutation is actually
+  // current.
+  const reorderRef = React.useRef(reorder)
+  reorderRef.current = reorder
+  const updateActionItemRef = React.useRef(updateActionItem)
+  updateActionItemRef.current = updateActionItem
+  const activeWorkspaceIdRef = React.useRef(activeWorkspaceId)
+  activeWorkspaceIdRef.current = activeWorkspaceId
+
+  const reorderWithin = React.useCallback((blockIds: string[]) => {
+    reorderRef.current.mutate(
+      { blockIds, workspaceId: activeWorkspaceIdRef.current ?? undefined },
+      {
+        onError: () => notify({ tone: 'error', message: 'No se pudo reordenar. Se restauró el orden anterior.' }),
+      },
+    )
+  }, [])
+
+  const nestWithin = React.useCallback((draggedBlockId: string, targetBlockId: string) => {
+    updateActionItemRef.current.mutate(
+      { id: draggedBlockId, body: { parentId: targetBlockId } },
+      {
+        onError: () =>
+          notify({
+            tone: 'error',
+            message: 'No se pudo convertir en sub-acción.',
+            action: {
+              label: 'Reintentar',
+              onClick: () => updateActionItemRef.current.mutate({ id: draggedBlockId, body: { parentId: targetBlockId } }),
+            },
+          }),
+      },
+    )
+    setExpandedIds((prev) => new Set(prev).add(targetBlockId))
+  }, [])
+
+  const expand = React.useCallback((blockId: string) => {
+    setExpandedIds((prev) => new Set(prev).add(blockId))
+  }, [])
+
+  // Re-registers on every relevant change — cheap (a Map.set), and the
+  // alternative (registering once and mutating fields in place) would let
+  // ActionsPeriodStream read a stale `items`/`order` closure mid-drag,
+  // exactly the kind of bug this whole redesign exists to eliminate.
+  // `reorderWithin`/`nestWithin`/`expand` are now stable across renders
+  // (see their own comment above) so this only actually re-registers when
+  // `order` (or the period's own identity/descendantsOf) genuinely changes
+  // — not on every render.
+  React.useEffect(() => {
+    const registered: RegisteredPeriod = {
+      key: periodKey,
+      system: 'gregorian',
+      scale,
+      anchor,
+      items: order,
+      setItems: setOrderUpdater,
+      descendantsOf,
+      reorderWithin,
+      nestWithin,
+      expand,
+    }
+    drag.registerPeriod(registered)
+    return () => drag.unregisterPeriod(periodKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodKey, scale, anchor, order, descendantsOf, reorderWithin, nestWithin, expand])
+
   const renderRow = (item: AgendaItem, level: number): React.ReactNode => {
     const children = childrenOf(item.blockId)
     const isExpanded = expandedIds.has(item.blockId)
@@ -480,13 +462,14 @@ export function ActionsListView({ date }: { date: Date }) {
       <React.Fragment key={reactKey}>
         <ActionRow
           item={item}
+          viewScale={scale}
           level={level}
           autoFocusTitle={item.blockId === autoFocusBlockId}
           onAutoFocusConsumed={() => setAutoFocusBlockId(null)}
           hasChildren={children.length > 0}
           childCount={children.length}
           childrenExpanded={isExpanded}
-          dropIndicator={dropTarget?.overId === rowId ? dropTarget.band : null}
+          dropIndicator={drag.dropIndicatorFor(rowId)}
           onToggleChildrenExpanded={() =>
             setExpandedIds((prev) => {
               const next = new Set(prev)
@@ -527,6 +510,16 @@ export function ActionsListView({ date }: { date: Date }) {
           }
           onMoveToTomorrow={() => moveToScale(item.blockId, 'day', 1)}
           onMoveToThisWeek={() => moveToScale(item.blockId, 'week', 0)}
+          onDelete={() =>
+            deleteActionItem.mutate(item.blockId, {
+              onError: () =>
+                notify({
+                  tone: 'error',
+                  message: 'No se pudo eliminar.',
+                  action: { label: 'Reintentar', onClick: () => deleteActionItem.mutate(item.blockId) },
+                }),
+            })
+          }
           onTitleChange={(nextTitle) =>
             updateActionItem.mutate(
               { id: item.blockId, body: { text: nextTitle } },
@@ -538,6 +531,23 @@ export function ActionsListView({ date }: { date: Date }) {
                     action: {
                       label: 'Reintentar',
                       onClick: () => updateActionItem.mutate({ id: item.blockId, body: { text: nextTitle } }),
+                    },
+                  }),
+              },
+            )
+          }
+          onEstimateChange={(nextMinutes) =>
+            updateActionItem.mutate(
+              { id: item.blockId, body: { estimateMinutes: nextMinutes } },
+              {
+                onError: () =>
+                  notify({
+                    tone: 'error',
+                    message: 'No se pudo guardar la estimación.',
+                    action: {
+                      label: 'Reintentar',
+                      onClick: () =>
+                        updateActionItem.mutate({ id: item.blockId, body: { estimateMinutes: nextMinutes } }),
                     },
                   }),
               },
@@ -565,6 +575,11 @@ export function ActionsListView({ date }: { date: Date }) {
     // (can collide with an unrelated row planned at the same anchor) can
     // serve this purpose alone.
     clientRowIdsRef.current.set(tempId, tempId)
+    // Marks this row as "don't let a server refetch wipe it out" until the
+    // create+plan+reorder chain below actually finishes — see the sync
+    // effect's own comment (above `order`'s declaration) for the bug this
+    // exists to fix.
+    pendingLocalRef.current.add(tempId)
     const now = new Date().toISOString()
     const optimisticItem: AgendaItem = {
       blockId: tempId,
@@ -589,6 +604,11 @@ export function ActionsListView({ date }: { date: Date }) {
       carriedPeriods: 0,
       rescheduledCount: 0,
       overdue: 0,
+      // Planned at this view's own scale (see the upsertPlanning call
+      // below, same reasoning) — never a rolled-up sub-period item, so
+      // ownScale always equals the view's own scale for a just-created row.
+      ownScale: scale,
+      occurrenceCount: 1,
     }
     const previousOrder = order
     setOrder((prev) => [...prev, optimisticItem])
@@ -598,7 +618,10 @@ export function ActionsListView({ date }: { date: Date }) {
 
     try {
       const created = await createActionItem.mutateAsync({ text: '', workspaceId: activeWorkspaceId ?? undefined })
-      await upsertPlanning.mutateAsync({ blockId: created.id, scale: 'day', anchor: `${dateKey}T00:00:00`, recurrence: null })
+      // Planned at this view's own scale, not a fixed 'day' — a "+ Add
+      // action" inside a week-scale instance must land the new item in that
+      // week, not silently re-anchor it to a single day nobody asked for.
+      await upsertPlanning.mutateAsync({ blockId: created.id, scale, anchor: `${dateKey}T00:00:00`, recurrence: null })
       // A freshly-created item has no `sortOrder` of its own, and the
       // server defaults a missing one to 0 (agenda.service.ts) — sorting
       // it before every existing row, at the top of the list, instead of
@@ -620,10 +643,45 @@ export function ActionsListView({ date }: { date: Date }) {
       // just did.
       clientRowIdsRef.current.set(created.id, clientRowIdsRef.current.get(tempId)!)
       clientRowIdsRef.current.delete(tempId)
-      setOrder((prev) => prev.map((i) => (i.blockId === tempId ? { ...i, blockId: created.id } : i)))
+      // The id being tracked as "pending" moves with the swap below — the
+      // row is still not fully reconciled (the server's own agenda hasn't
+      // been refetched with this exact planning yet), just under its real
+      // id now instead of the temp one.
+      pendingLocalRef.current.delete(tempId)
+      pendingLocalRef.current.add(created.id)
+      // Real race, confirmed live (Playwright, duplicate-key warning + a
+      // duplicated row in the DOM): the background refetch this same
+      // mutation's own `onSuccess` triggers (useCreateActionItem
+      // invalidates `['agenda']` the moment the block exists, well before
+      // `upsertPlanning`/`reorder` below have even started) can land
+      // BETWEEN that invalidation and this swap — the sync effect above
+      // already adds `created.id` to `order` from the server's own
+      // (title-less, unplanned-yet) copy while this optimistic row is
+      // still sitting under `tempId`. The plain `.map()` this line used to
+      // be then turned the temp row into a SECOND `created.id` row instead
+      // of replacing the first, since nothing here checked whether one
+      // already existed — this keeps the OPTIMISTIC copy's position (the
+      // one carrying whatever the user already typed) and drops any
+      // server-refetched duplicate that raced ahead of it.
+      setOrder((prev) => {
+        const converted = prev.map((i) => (i.blockId === tempId ? { ...i, blockId: created.id } : i))
+        const seen = new Set<string>()
+        return converted.filter((i) => {
+          if (seen.has(i.blockId)) return false
+          seen.add(i.blockId)
+          return true
+        })
+      })
       setAutoFocusBlockId((current) => (current === tempId ? created.id : current))
+      // Safe to let a server refetch adopt this row now — create, plan,
+      // and reorder have all actually landed (each `await` above only
+      // resolves once its own mutation, including its `onSettled`, has
+      // finished), so the very next `['agenda']` refetch's `data.items`
+      // will include this row, fully formed, not a half-created one.
+      pendingLocalRef.current.delete(created.id)
     } catch {
       clientRowIdsRef.current.delete(tempId)
+      pendingLocalRef.current.delete(tempId)
       setOrder(previousOrder)
       setAutoFocusBlockId((current) => (current === tempId ? null : current))
       notify({ tone: 'error', message: 'No se pudo crear la acción.' })
@@ -635,21 +693,7 @@ export function ActionsListView({ date }: { date: Date }) {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <DndContext
-        sensors={sensors}
-        // rectIntersection, not closestCenter: this only needs to know
-        // which row's box the dragged item overlaps, not which center is
-        // nearest — the actual above/below/on decision is bandFor's job,
-        // computed against each row's original rect in onDragMove/onDragEnd.
-        collisionDetection={rectIntersection}
-        onDragStart={onDragStart}
-        onDragMove={onDragMove}
-        onDragEnd={onDragEnd}
-      >
-        <SortableContext items={ids} strategy={sortingStrategy}>
-          <div className="space-y-0.5">{roots.map((item) => renderRow(item, 0))}</div>
-        </SortableContext>
-      </DndContext>
+      <div className="space-y-0.5">{roots.map((item) => renderRow(item, 0))}</div>
 
       {/* The whole "+ Add action" (icon and text together) must start
           exactly where a row's own title starts — not just the text, with

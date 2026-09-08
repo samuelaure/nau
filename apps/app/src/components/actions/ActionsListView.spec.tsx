@@ -7,6 +7,8 @@ import { useUpsertPlanning } from '@/hooks/use-schedule-api'
 import { useUpdateActionItem, useCreateActionItem, useDeleteActionItem, useGetActionItems } from '@/actions/use-action-items'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
+import { useActionsDrag } from './actions-drag-context'
+import { useActionsPeriodStore } from './actions-period-store'
 
 jest.mock('@/hooks/use-agenda-api')
 jest.mock('@/hooks/use-schedule-api')
@@ -26,48 +28,22 @@ jest.mock('@/components/editor/BlockEditor', () => ({
   ),
 }))
 
-// @dnd-kit's DndContext interprets real pointer gestures internally — there
-// is no first-party test utility for driving it, and simulating raw mouse
-// events well enough for its own sensors to fire a drag is brittle and
-// tests dnd-kit's own mechanics, not this component's. Capturing the real
-// onDragStart/onDragMove/onDragEnd it's given and invoking them directly
-// with hand-built events tests exactly the logic this file owns (the
-// above/below/on-target decision, computed from each row's own snapshotted
-// rect, and what each band does) without depending on dnd-kit's internals.
-let capturedHandlers: { onDragStart: (e: any) => void; onDragMove: (e: any) => void; onDragEnd: (e: any) => void } | null =
-  null
-jest.mock('@dnd-kit/core', () => {
-  const actual = jest.requireActual('@dnd-kit/core')
+// The shared drag context (nau#: cross-period drag, 2026-09-07) is now owned
+// by ActionsPeriodStream, not this file — its own logic (above/below/on,
+// cycle prevention, cross-period re-plan) is specced there, against real
+// ActionsListView instances. This file mocks useActionsDrag with the
+// minimum stub every non-drag test needs: a no-op registration and no
+// active drop indicator. registerPeriod is captured so a couple of tests
+// below can assert this file still reports the right shape upward.
+let lastRegistered: any = null
+jest.mock('./actions-drag-context', () => {
+  const actual = jest.requireActual('./actions-drag-context')
   return {
     ...actual,
-    DndContext: ({ children, onDragStart, onDragMove, onDragEnd }: any) => {
-      capturedHandlers = { onDragStart, onDragMove, onDragEnd }
-      return children
-    },
+    useActionsDrag: jest.fn(),
   }
 })
-
-// Exposes SortableContext's own `items`/`strategy` props for the freeze-
-// while-nesting test below. Real @dnd-kit/sortable reorder animation isn't
-// under test here — only that this file's own strategy wrapper returns
-// `null` (no transform) for every row while a row's band is "on", which is
-// the actual fix (see ActionsListView.tsx's own comment on `sortingStrategy`
-// for why freezing the `items` array alone, tried first, measured not to
-// work: verticalListSortingStrategy recomputes transforms from live
-// active/over rects every frame regardless of whether the id array changed).
-let capturedSortableItems: string[] = []
-let capturedSortableStrategy: ((args: any) => any) | null = null
-jest.mock('@dnd-kit/sortable', () => {
-  const actual = jest.requireActual('@dnd-kit/sortable')
-  return {
-    ...actual,
-    SortableContext: ({ children, items, strategy }: any) => {
-      capturedSortableItems = items
-      capturedSortableStrategy = strategy
-      return children
-    },
-  }
-})
+const useActionsDragMock = useActionsDrag as jest.Mock
 
 const useAgendaMock = useAgenda as jest.Mock
 const useSetCompletionMock = useSetCompletion as jest.Mock
@@ -79,9 +55,6 @@ const useDeleteActionItemMock = useDeleteActionItem as jest.Mock
 const useGetActionItemsMock = useGetActionItems as jest.Mock
 const useActiveWorkspaceIdMock = useActiveWorkspaceId as jest.Mock
 const notifyMock = notify as jest.Mock
-
-/** A `DOMRect`-shaped stand-in for a 40px-tall row starting at `top`, used across the drag-simulation `describe` blocks below. */
-const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, x: 0, y: top, toJSON: () => ({}) })
 
 const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   blockId: 'action-1',
@@ -106,6 +79,8 @@ const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   carriedPeriods: 0,
   rescheduledCount: 0,
   overdue: 0,
+  ownScale: 'day',
+  occurrenceCount: 1,
   ...overrides,
 })
 
@@ -138,6 +113,7 @@ describe('ActionsListView', () => {
     updateActionItemMutate = jest.fn()
     deleteActionItemMutate = jest.fn()
     createActionItemMutateAsync = jest.fn().mockResolvedValue({ id: 'new-action' })
+    lastRegistered = null
 
     useAgendaMock.mockReturnValue({ data: makeAgenda([makeAgendaItem()]), isLoading: false, isError: false })
     useSetCompletionMock.mockReturnValue({ mutate: setCompletionMutate })
@@ -161,13 +137,44 @@ describe('ActionsListView', () => {
       ],
     })
     useActiveWorkspaceIdMock.mockReturnValue('ws-1')
+    // ActionsListView is not mocked, unlike every other store this file
+    // touches — the store persists across tests (module-level state), so
+    // it needs the same explicit reset ActionsPeriodStream.spec.tsx already
+    // applies for the same reason.
+    useActionsPeriodStore.setState({ showSubPeriods: false, showCompleted: true })
+    useActionsDragMock.mockReturnValue({
+      registerPeriod: (p: any) => {
+        lastRegistered = p
+      },
+      unregisterPeriod: jest.fn(),
+      dropTarget: null,
+      dropIndicatorFor: () => null,
+    })
     notifyMock.mockClear()
   })
 
   afterEach(() => jest.clearAllMocks())
 
+  it('throws when mounted outside an ActionsDragProvider', () => {
+    // Real behavior, not the mock — confirms the deliberate fail-fast this
+    // component relies on instead of silently rendering with no drag
+    // participation at all. jest.requireActual bypasses the module mock
+    // for this one assertion; the hook must run inside a real component to
+    // call React.useContext at all, so a tiny throwaway one renders it.
+    const { useActionsDrag: real } = jest.requireActual('./actions-drag-context')
+    const Thrower = () => {
+      real()
+      return null
+    }
+    // Suppress React's own error-boundary console noise for this one
+    // expected throw.
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() => render(<Thrower />)).toThrow('useActionsDrag must be used within an ActionsDragProvider')
+    spy.mockRestore()
+  })
+
   it('renders the action row from agenda data', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Buy milk')).toBeInTheDocument()
   })
 
@@ -186,25 +193,31 @@ describe('ActionsListView', () => {
       isLoading: false,
       isError: false,
     })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Meditate')).toBeInTheDocument()
     expect(screen.getByText('File taxes')).toBeInTheDocument()
   })
 
   it('shows a loading state', () => {
     useAgendaMock.mockReturnValue({ data: undefined, isLoading: true, isError: false })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Cargando…')).toBeInTheDocument()
   })
 
   it('shows an error state', () => {
     useAgendaMock.mockReturnValue({ data: undefined, isLoading: false, isError: true })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText(/No se pudo cargar/)).toBeInTheDocument()
   })
 
+  it('registers its own period with the shared drag context — key, scale and anchor', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} scale="week" />)
+    expect(lastRegistered).toMatchObject({ key: 'week:2026-01-01', scale: 'week' })
+    expect(lastRegistered.anchor.toISOString()).toBe(new Date('2026-01-01').toISOString())
+  })
+
   it('toggling complete calls useSetCompletion, notifies on failure', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
     fireEvent.mouseDown(checkbox)
     fireEvent.mouseUp(checkbox)
@@ -219,7 +232,7 @@ describe('ActionsListView', () => {
   })
 
   it('editing the title calls useUpdateActionItem with the new text', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Buy milk'))
     const field = screen.getByDisplayValue('Buy milk')
     fireEvent.change(field, { target: { value: 'Buy oat milk' } })
@@ -230,59 +243,105 @@ describe('ActionsListView', () => {
     )
   })
 
-  it('Cancelar (from the long-press dropdown) sets status: cancelled', () => {
-    jest.useFakeTimers()
-    render(<ActionsListView date={new Date('2026-01-01')} />)
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
+  it('assigning an estimate calls useUpdateActionItem with estimateMinutes — Samuel, 2026-09-14: "recuperar la función de asignar un estimado de tiempo"', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    fireEvent.click(screen.getByTitle('Asignar una estimación de tiempo'))
+    const field = screen.getByPlaceholderText('0')
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(updateActionItemMutate).toHaveBeenCalledWith(
+      { id: 'action-1', body: { estimateMinutes: 45 } },
+      expect.anything(),
+    )
+  })
+
+  it('an estimate-save error notifies with a retry that re-issues the same mutation', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    fireEvent.click(screen.getByTitle('Asignar una estimación de tiempo'))
+    const field = screen.getByPlaceholderText('0')
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    const [, callbacks] = updateActionItemMutate.mock.calls[0]
+    callbacks.onError()
+    expect(notifyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ tone: 'error', message: 'No se pudo guardar la estimación.' }),
+    )
+  })
+
+  it('Cancelar (from the right-click menu) sets status: cancelled', () => {
+    // Samuel, 2026-09-15: the checkbox's own hold-click ("funciona
+    // perfecto, aunque no es intuitivo") is gone — right-click on the row
+    // opens the same menu now. See ActionRow.spec.tsx for the menu's own
+    // positioning/open/close behavior; this file only re-verifies each
+    // item still reaches ActionsListView's real mutations.
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
     fireEvent.click(screen.getByText('Cancelar'))
     expect(updateActionItemMutate).toHaveBeenCalledWith(
       { id: 'action-1', body: { status: 'cancelled' } },
       expect.anything(),
     )
-    jest.useRealTimers()
   })
 
   it('Mover a mañana calls useUpsertPlanning with scale: day', () => {
-    jest.useFakeTimers()
-    render(<ActionsListView date={new Date('2026-01-01')} />)
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
     fireEvent.click(screen.getByText('Mover a mañana'))
     expect(upsertPlanningMutate).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: 'action-1', scale: 'day' }),
       expect.anything(),
     )
-    jest.useRealTimers()
   })
 
   it('Mover a esta semana calls useUpsertPlanning with scale: week', () => {
-    jest.useFakeTimers()
-    render(<ActionsListView date={new Date('2026-01-01')} />)
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
     fireEvent.click(screen.getByText('Mover a esta semana'))
     expect(upsertPlanningMutate).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: 'action-1', scale: 'week' }),
       expect.anything(),
     )
-    jest.useRealTimers()
+  })
+
+  it('Eliminar (from the right-click menu) calls useDeleteActionItem', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByText('Eliminar'))
+    expect(deleteActionItemMutate).toHaveBeenCalledWith('action-1', expect.anything())
+  })
+
+  it('a failed Eliminar notifies with a retry that re-issues the same delete', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByText('Eliminar'))
+    const [, callbacks] = deleteActionItemMutate.mock.calls[0]
+    callbacks.onError()
+    expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', message: 'No se pudo eliminar.' }))
   })
 
   it('"Add action" creates an item and plans it for the viewed day', async () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
     expect(createActionItemMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ text: '', workspaceId: 'ws-1' }))
+  })
+
+  it('"Add action" plans the new item at this view\'s own scale, not a fixed \'day\'', async () => {
+    // Regression, surfaced by the anchor/scale generalization: a
+    // week-scale instance's "+ Add action" used to hardcode scale: 'day',
+    // silently re-anchoring every new item to a single day nobody asked
+    // for.
+    render(<ActionsListView anchor={new Date('2026-01-01')} scale="week" />)
+    fireEvent.click(screen.getByText('Add action'))
+    await act(async () => {})
+    expect(useUpsertPlanningMock().mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ scale: 'week' }),
+    )
   })
 
   it('"Add action" shows the new row immediately — optimistic, not waiting on the network', async () => {
@@ -294,7 +353,7 @@ describe('ActionsListView', () => {
     createActionItemMutateAsync.mockReturnValue(new Promise((resolve) => { resolveCreate = resolve }))
     useAgendaMock.mockReturnValue({ data: makeAgenda([]), isLoading: false, isError: false })
 
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
 
     // Still pending — the row must already be visible and editable.
@@ -314,7 +373,7 @@ describe('ActionsListView', () => {
     createActionItemMutateAsync.mockRejectedValue(new Error('network down'))
     useAgendaMock.mockReturnValue({ data: makeAgenda([]), isLoading: false, isError: false })
 
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
 
@@ -336,7 +395,7 @@ describe('ActionsListView', () => {
       isLoading: false,
       isError: false,
     })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
     expect(reorderMutateAsync).toHaveBeenCalledWith(
@@ -349,7 +408,7 @@ describe('ActionsListView', () => {
     // Before this fix, a newly-created row required moving the cursor,
     // clicking the title, and deleting the "Sin título" placeholder first.
     useAgendaMock.mockReturnValue({ data: makeAgenda([makeAgendaItem()]), isLoading: false, isError: false })
-    const { rerender } = render(<ActionsListView date={new Date('2026-01-01')} />)
+    const { rerender } = render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByText('Add action'))
     await act(async () => {})
 
@@ -389,7 +448,7 @@ describe('ActionsListView', () => {
         },
       ],
     })
-    rerender(<ActionsListView date={new Date('2026-01-01')} />)
+    rerender(<ActionsListView anchor={new Date('2026-01-01')} />)
 
     // Editable title renders as a <textarea> only while in edit mode — its
     // presence here (with no click on the row first) is the actual proof
@@ -398,22 +457,67 @@ describe('ActionsListView', () => {
     expect(textareas.length).toBeGreaterThan(0)
   })
 
+  it('a background agenda refetch landing MID-CREATE does not wipe or duplicate the optimistic row — Samuel, 2026-09-14', async () => {
+    // The real bug: useCreateActionItem's own onSuccess invalidates
+    // ['agenda'] the instant the block exists, which is BEFORE
+    // handleAddAction's own upsertPlanning/reorder calls even start. A
+    // background refetch can land in that exact window — this test holds
+    // the create promise open, delivers a refetch with the new (title-less,
+    // unplanned) row already in it, THEN resolves create, mirroring the
+    // real ordering measured live (Playwright, mount/unmount instrumented).
+    let resolveCreate!: (value: { id: string }) => void
+    createActionItemMutateAsync.mockReturnValue(new Promise((resolve) => { resolveCreate = resolve }))
+    useAgendaMock.mockReturnValue({ data: makeAgenda([]), isLoading: false, isError: false })
+
+    const { rerender } = render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    fireEvent.click(screen.getByText('Add action'))
+    await act(async () => {})
+
+    // The user starts typing into the still-optimistic row before the
+    // network round-trip resolves at all.
+    const textareaBefore = document.querySelector('textarea')!
+    fireEvent.change(textareaBefore, { target: { value: 'Comprar leche' } })
+
+    // The background refetch lands NOW — mid-flight, create not yet
+    // resolved — carrying the real id but no text (the server doesn't
+    // know what was typed locally) and no plan yet.
+    useAgendaMock.mockReturnValue({
+      data: makeAgenda([makeAgendaItem({ blockId: 'new-action', title: '', occurrenceAt: '2026-01-01T00:00:01.000Z' })]),
+      isLoading: false,
+      isError: false,
+    })
+    rerender(<ActionsListView anchor={new Date('2026-01-01')} />)
+
+    // Exactly one row still — not zero (wiped out), not two (duplicated).
+    expect(document.querySelectorAll('textarea').length).toBe(1)
+    // What the user already typed is still there, untouched by the refetch.
+    expect(document.querySelector('textarea')).toHaveValue('Comprar leche')
+
+    // Now the create call itself resolves.
+    await act(async () => {
+      resolveCreate({ id: 'new-action' })
+    })
+
+    expect(document.querySelectorAll('textarea').length).toBe(1)
+    expect(document.querySelector('textarea')).toHaveValue('Comprar leche')
+  })
+
   // The row used to show a literal "+" character next to the Plus icon —
   // a doubled plus sign. The icon alone carries that meaning.
   it('does not render a literal "+" character next to the Plus icon', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.queryByText('+ Add action')).not.toBeInTheDocument()
     expect(screen.getByText('Add action')).toBeInTheDocument()
   })
 
   it('opens BlockEditor with the real block data on the arrow/open action, not empty properties', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByTitle('Abrir'))
     expect(screen.getByText('fire-update')).toBeInTheDocument()
   })
 
   it('BlockEditor onUpdate maps to useUpdateActionItem and notifies on failure', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByTitle('Abrir'))
     fireEvent.click(screen.getByText('fire-update'))
     expect(updateActionItemMutate).toHaveBeenCalledWith(
@@ -423,7 +527,7 @@ describe('ActionsListView', () => {
   })
 
   it('BlockEditor onDelete calls useDeleteActionItem and closes the modal', () => {
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     fireEvent.click(screen.getByTitle('Abrir'))
     fireEvent.click(screen.getByText('fire-delete'))
     expect(deleteActionItemMutate).toHaveBeenCalledWith('action-1', expect.anything())
@@ -439,7 +543,7 @@ describe('ActionsListView', () => {
       isLoading: false,
       isError: false,
     })
-    render(<ActionsListView date={new Date('2026-01-01')} />)
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
     expect(screen.getByText('Project')).toBeInTheDocument()
     expect(screen.queryByText('Sub-task')).not.toBeInTheDocument()
 
@@ -456,13 +560,6 @@ describe('ActionsListView', () => {
       Array.from(document.querySelectorAll('[data-action-row-id]')).map((el) => el.getAttribute('data-action-row-id'))
 
     it('draws completed items above pending ones, in their existing sortOrder — not re-sorted by completion date', () => {
-      // Regression: an earlier design always re-sorted the completed group
-      // by completedAt on every render, which looked right at first glance
-      // but silently undid any manual drag-reorder within that group (3.1)
-      // the very next render. The completed/pending split is the only
-      // thing this grouping enforces; sortOrder (== the order server data
-      // already arrives in) is respected within each half exactly like the
-      // pending group always has been.
       useAgendaMock.mockReturnValue({
         data: makeAgenda([
           makeAgendaItem({ blockId: 'pending-1', title: 'Buy milk', occurrenceAt: '2026-01-01T00:00:00.000Z', sortOrder: 0 }),
@@ -487,7 +584,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       expect(orderOf()).toEqual([
         'done-old@2026-01-01T00:00:01.000Z',
@@ -519,7 +616,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       fireEvent.click(screen.getByLabelText('Expandir sub-acciones'))
 
       // The completed child sorts above its pending sibling, but both stay
@@ -537,7 +634,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       expect(screen.getByText('Buy milk')).toBeInTheDocument()
     })
 
@@ -555,7 +652,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       const checkbox = screen.getAllByRole('checkbox', { name: 'Marcar como completada' })[0]! // pending-1
       fireEvent.mouseDown(checkbox)
@@ -576,7 +673,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
 
       const checkbox = screen.getByRole('checkbox', { name: 'Marcada como completada' })
       fireEvent.mouseDown(checkbox)
@@ -604,7 +701,7 @@ describe('ActionsListView', () => {
         isLoading: false,
         isError: false,
       })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
       // Every root row renders the toggle (disabled+invisible when it has
       // no children — see ActionRow.tsx), so 'Expandir sub-acciones' isn't
       // unique; only 'parent's is actually enabled.
@@ -627,398 +724,87 @@ describe('ActionsListView', () => {
     })
   })
 
-  describe('completed/pending groups: reordering never crosses the line, nesting always can', () => {
-    // Samuel's final rule (after trying a "clamp to the group edge" design
-    // first, then rejecting it): reordering (above/below), and its
-    // indicator, must not exist at all across the completed/pending
-    // boundary — no clamping, no silent redirect, nothing happens. Nesting
-    // ("on") is the opposite: it must keep working freely regardless of
-    // either item's done state, because nesting is about the tree, not
-    // completion.
-    const drag = (activeId: string, overId: string, overRect: ReturnType<typeof rect>, draggedTop: number) => {
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: activeId } })
-      })
-      const event = {
-        active: { id: activeId, rect: { current: { translated: rect(draggedTop) } } },
-        over: { id: overId, rect: overRect },
-      }
-      act(() => {
-        capturedHandlers!.onDragMove(event)
-      })
-      act(() => {
-        capturedHandlers!.onDragEnd(event)
-      })
-      return event
-    }
-
-    beforeEach(() => {
-      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        const id = this.getAttribute?.('data-action-row-id')
-        const tops: Record<string, number> = {
-          'done-1@2026-01-01T00:00:00.000Z': 0,
-          'done-2@2026-01-01T00:00:01.000Z': 40,
-          'pending-1@2026-01-01T00:00:02.000Z': 80,
-          'pending-2@2026-01-01T00:00:03.000Z': 120,
-        }
-        return rect(id && id in tops ? tops[id]! : 0)
-      })
-      useAgendaMock.mockReturnValue({
-        data: makeAgenda([
-          makeAgendaItem({ blockId: 'done-1', title: 'Done 1', occurrenceAt: '2026-01-01T00:00:00.000Z', done: true, sortOrder: 0 }),
-          makeAgendaItem({ blockId: 'done-2', title: 'Done 2', occurrenceAt: '2026-01-01T00:00:01.000Z', done: true, sortOrder: 1 }),
-          makeAgendaItem({ blockId: 'pending-1', title: 'Pending 1', occurrenceAt: '2026-01-01T00:00:02.000Z', sortOrder: 2 }),
-          makeAgendaItem({ blockId: 'pending-2', title: 'Pending 2', occurrenceAt: '2026-01-01T00:00:03.000Z', sortOrder: 3 }),
-        ]),
-        isLoading: false,
-        isError: false,
-      })
-    })
-    afterEach(() => jest.restoreAllMocks())
-
-    it('dragging a pending item toward the "above" band of a completed one does nothing — no reorder, no indicator', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-
-      // done-1 is rect(0..40); the "above" band is the top 25% (y<10) — a
-      // dragged rect whose center lands above that requires top < -10.
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: 'pending-2@2026-01-01T00:00:03.000Z' } })
-      })
-      act(() => {
-        capturedHandlers!.onDragMove({
-          active: { id: 'pending-2@2026-01-01T00:00:03.000Z', rect: { current: { translated: rect(-15) } } },
-          over: { id: 'done-1@2026-01-01T00:00:00.000Z', rect: rect(0) },
-        })
-      })
-      // No indicator at all — the row must not even show the ring/line.
-      expect(document.querySelector('.ring-emerald-400')).not.toBeInTheDocument()
-      expect(document.querySelector('.bg-emerald-500')).not.toBeInTheDocument()
-
-      act(() => {
-        capturedHandlers!.onDragEnd({
-          active: { id: 'pending-2@2026-01-01T00:00:03.000Z' },
-          over: { id: 'done-1@2026-01-01T00:00:00.000Z' },
-        })
-      })
-      expect(reorderMutate).not.toHaveBeenCalled()
+  describe('sub-periodos toggle — Samuel, 2026-09-11', () => {
+    it('passes includeSubPeriods: false to useAgenda by default', () => {
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(useAgendaMock).toHaveBeenCalledWith(expect.objectContaining({ includeSubPeriods: false }))
     })
 
-    it('dragging a completed item toward the "below" band of a pending one does nothing — no reorder, no indicator', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-
-      // pending-2 is rect(120..160); the "below" band is the bottom 25%
-      // (y>150) — a dragged rect whose center lands below that requires
-      // top > 130.
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: 'done-1@2026-01-01T00:00:00.000Z' } })
-      })
-      act(() => {
-        capturedHandlers!.onDragMove({
-          active: { id: 'done-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(135) } } },
-          over: { id: 'pending-2@2026-01-01T00:00:03.000Z', rect: rect(120) },
-        })
-      })
-      expect(document.querySelector('.ring-emerald-400')).not.toBeInTheDocument()
-      expect(document.querySelector('.bg-emerald-500')).not.toBeInTheDocument()
-
-      act(() => {
-        capturedHandlers!.onDragEnd({
-          active: { id: 'done-1@2026-01-01T00:00:00.000Z' },
-          over: { id: 'pending-2@2026-01-01T00:00:03.000Z' },
-        })
-      })
-      expect(reorderMutate).not.toHaveBeenCalled()
-    })
-
-    it('reordering within the completed group alone still works normally — same-group above/below is unaffected', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('done-2@2026-01-01T00:00:01.000Z', 'done-1@2026-01-01T00:00:00.000Z', rect(0), -15)
-
-      expect(reorderMutate).toHaveBeenCalledWith(
-        expect.objectContaining({ blockIds: ['done-2', 'done-1', 'pending-1', 'pending-2'] }),
-        expect.anything(),
-      )
-    })
-
-    it('nesting ("on") still works freely across completed/pending — a pending action can nest into a completed one', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      // done-1 rect(0..40), "on" band is the middle 50% (10<y<30) — center 22.
-      drag('pending-1@2026-01-01T00:00:02.000Z', 'done-1@2026-01-01T00:00:00.000Z', rect(0), 2)
-
-      expect(updateActionItemMutate).toHaveBeenCalledWith({ id: 'pending-1', body: { parentId: 'done-1' } }, expect.anything())
-    })
-
-    it('nesting ("on") still works freely across completed/pending — a completed action can nest into a pending one', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      // pending-1 rect(80..120), "on" band center is 100.
-      drag('done-1@2026-01-01T00:00:00.000Z', 'pending-1@2026-01-01T00:00:02.000Z', rect(80), 82)
-
-      expect(updateActionItemMutate).toHaveBeenCalledWith({ id: 'done-1', body: { parentId: 'pending-1' } }, expect.anything())
+    it('passes includeSubPeriods: true once the store toggle is on', () => {
+      useActionsPeriodStore.setState({ showSubPeriods: true })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(useAgendaMock).toHaveBeenCalledWith(expect.objectContaining({ includeSubPeriods: true }))
     })
   })
 
-  describe('drag-into-nest (dropping on the middle band of a row)', () => {
-    // Rows are 40px tall, stacked at y=0 and y=40 — the "on" band is the
-    // middle 50% of the target's own *original* rect (per the 25/75% split
-    // Dashboard.tsx's old handler used for the same above/below/on
-    // distinction), snapshotted in onDragStart via getBoundingClientRect —
-    // never over.rect mid-drag, which reflects dnd-kit's own live-reorder
-    // transform and is exactly the moving target the real bug came from.
-    const rectsByRowId: Record<string, ReturnType<typeof rect>> = {
-      'action-1@2026-01-01T00:00:00.000Z': rect(0),
-      'action-2@2026-01-01T00:00:01.000Z': rect(40),
-    }
+  describe('completadas toggle — Samuel, 2026-09-11', () => {
+    it('shows completed items by default (showCompleted defaults to true)', () => {
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([makeAgendaItem({ blockId: 'done-1', title: 'Done one', done: true })]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(screen.getByText('Done one')).toBeInTheDocument()
+    })
 
-    beforeEach(() => {
+    it('hides completed root items once the toggle is off', () => {
+      useActionsPeriodStore.setState({ showCompleted: false })
       useAgendaMock.mockReturnValue({
         data: makeAgenda([
-          makeAgendaItem({ blockId: 'action-1', title: 'Buy milk' }),
-          makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
+          makeAgendaItem({ blockId: 'done-1', title: 'Done one', done: true }),
+          makeAgendaItem({ blockId: 'pending-1', title: 'Pending one', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
         ]),
         isLoading: false,
         isError: false,
       })
-      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        const id = this.getAttribute?.('data-action-row-id')
-        return (id && rectsByRowId[id]) || rect(0)
-      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(screen.queryByText('Done one')).not.toBeInTheDocument()
+      expect(screen.getByText('Pending one')).toBeInTheDocument()
     })
 
-    afterEach(() => {
-      jest.restoreAllMocks()
+    it('a pending child of a HIDDEN completed parent draws at root instead of disappearing with it', () => {
+      // The orphaning case this toggle introduces: isRootItem's own rule
+      // (a child whose parent isn't in the visible set draws at root)
+      // already covers "parent outside the period" — this is the same
+      // mechanism triggered by a different filter, per this file's own
+      // comment on `owed` in the roots/childrenOf memo.
+      useActionsPeriodStore.setState({ showCompleted: false })
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'parent-done', title: 'Parent done', done: true, occurrenceAt: '2026-01-01T00:00:00.000Z' }),
+          makeAgendaItem({
+            blockId: 'child-pending',
+            title: 'Child pending',
+            parentId: 'parent-done',
+            occurrenceAt: '2026-01-01T00:00:01.000Z',
+          }),
+        ]),
+        isLoading: false,
+        isError: false,
+      })
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      expect(screen.queryByText('Parent done')).not.toBeInTheDocument()
+      expect(screen.getByText('Child pending')).toBeInTheDocument()
     })
 
-    /** Drives the real onDragStart → onDragMove → onDragEnd sequence, the way an actual drag gesture would. */
-    const drag = (activeId: string, overId: string, draggedTop: number) => {
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: activeId } })
+    it('does not touch `order` (the drag context\'s registered items) — hiding is presentation-only', () => {
+      useActionsPeriodStore.setState({ showCompleted: false })
+      useAgendaMock.mockReturnValue({
+        data: makeAgenda([
+          makeAgendaItem({ blockId: 'done-1', title: 'Done one', done: true }),
+          makeAgendaItem({ blockId: 'pending-1', title: 'Pending one', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
+        ]),
+        isLoading: false,
+        isError: false,
       })
-      const event = {
-        active: { id: activeId, rect: { current: { translated: rect(draggedTop) } } },
-        over: { id: overId, rect: rect(40) },
-      }
-      act(() => {
-        capturedHandlers!.onDragMove(event)
-      })
-      act(() => {
-        capturedHandlers!.onDragEnd(event)
-      })
-    }
-
-    it('dropping on the middle band of a row nests the dragged item under it, instead of reordering', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
-      expect(updateActionItemMutate).toHaveBeenCalledWith(
-        { id: 'action-1', body: { parentId: 'action-2' } },
-        expect.anything(),
+      render(<ActionsListView anchor={new Date('2026-01-01')} />)
+      // lastRegistered.items is what ActionsPeriodStream's cross-period drag
+      // reads from — it must still see the hidden row, or a drop-target
+      // computation involving it would silently break.
+      expect(lastRegistered.items.map((i: AgendaItem) => i.blockId)).toEqual(
+        expect.arrayContaining(['done-1', 'pending-1']),
       )
-      expect(reorderMutate).not.toHaveBeenCalled()
-    })
-
-    it('dropping near the top edge (above band) reorders instead of nesting', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 10)
-      expect(reorderMutate).toHaveBeenCalled()
-      expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
-    })
-
-    it('dropping near the bottom edge (below band) reorders instead of nesting', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 70)
-      expect(reorderMutate).toHaveBeenCalled()
-      expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
-    })
-
-    it('shows a drop indicator on the target row while hovering the middle band, cleared after drop', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-01-01T00:00:00.000Z' } })
-      })
-      act(() => {
-        capturedHandlers!.onDragMove({
-          active: { id: 'action-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(35) } } },
-          over: { id: 'action-2@2026-01-01T00:00:01.000Z', rect: rect(40) },
-        })
-      })
-      // The visual highlight itself is covered by ActionRow.spec.tsx's own
-      // dropIndicator assertions; this just confirms the row survives.
-      expect(screen.getByText('Walk the dog')).toBeInTheDocument()
-    })
-
-    // Reproduces the "target keeps sliding away, hard to land on" bug —
-    // confirmed live with Playwright against a real Chromium instance
-    // before landing this fix: the target row carried a real
-    // `translate3d(0px, -38px, 0px)` transform while highlighted "on".
-    // Two earlier attempts didn't help: disabling the target row's own
-    // sort participation (`useSortable`'s `disabled` only stops a row from
-    // being *picked up*), and freezing `SortableContext`'s `items` array
-    // (measured live: the transform kept recomputing regardless, since
-    // `verticalListSortingStrategy` derives it from live active/over rects
-    // every frame, not from whether the id array's contents changed). The
-    // real fix intercepts the strategy function itself — `SortableContext`'s
-    // `strategy` prop, called per row per frame — returning `null` (no
-    // transform) for every row while any row's band is "on".
-    it('returns null (no transform) for every row from its strategy, always — not just while a band is "on"', () => {
-      // Superseded design: freezing only during "on" (and letting
-      // verticalListSortingStrategy animate rows apart otherwise) measured
-      // correct for the hovered row in isolation, but the live-reorder
-      // animation for neighboring rows is exactly what Samuel reported
-      // fighting the nest gesture on approach — a row sliding out of the
-      // way as he tried to reach it, before "on" ever kicked in. The real
-      // fix never animates rows apart during a drag at all; the strategy
-      // is unconditionally `() => null`, in every phase of the gesture.
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      const strategyArgs = { activeNodeRect: rect(35), activeIndex: 0, index: 1, rects: [rect(0), rect(40)], overIndex: 1 }
-
-      // Before any drag.
-      expect(capturedSortableStrategy!(strategyArgs)).toBeNull()
-
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-01-01T00:00:00.000Z' } })
-      })
-      act(() => {
-        capturedHandlers!.onDragMove({
-          active: { id: 'action-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(35) } } },
-          over: { id: 'action-2@2026-01-01T00:00:01.000Z', rect: rect(40) },
-        })
-      })
-      // "on" band.
-      expect(capturedSortableStrategy!(strategyArgs)).toBeNull()
-
-      // "above" band — still null. Ordering itself still happens; it's
-      // just no longer previewed as a live animation before the drop.
-      act(() => {
-        capturedHandlers!.onDragMove({
-          active: { id: 'action-1@2026-01-01T00:00:00.000Z', rect: { current: { translated: rect(10) } } },
-          over: { id: 'action-2@2026-01-01T00:00:01.000Z', rect: rect(40) },
-        })
-      })
-      expect(capturedSortableStrategy!(strategyArgs)).toBeNull()
-    })
-
-    it('expands the target row so the newly-nested item is visible immediately', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
-      // Re-render with the server's own resulting parentId, as the real
-      // invalidate+refetch this mutation triggers would produce.
-      useAgendaMock.mockReturnValue({
-        data: makeAgenda([
-          makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog' }),
-          makeAgendaItem({ blockId: 'action-1', title: 'Buy milk', parentId: 'action-2' }),
-        ]),
-        isLoading: false,
-        isError: false,
-      })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      expect(screen.getByText('Buy milk')).toBeInTheDocument()
-    })
-
-    it('notifies with Reintentar when nesting fails', () => {
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
-      const [, callbacks] = updateActionItemMutate.mock.calls[0]
-      callbacks.onError()
-      expect(notifyMock).toHaveBeenCalledWith(
-        expect.objectContaining({ tone: 'error', action: expect.objectContaining({ label: 'Reintentar' }) }),
-      )
-    })
-
-    it('dropping an item onto its own current parent is a no-op', () => {
-      useAgendaMock.mockReturnValue({
-        data: makeAgenda([
-          makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog' }),
-          makeAgendaItem({ blockId: 'action-1', title: 'Buy milk', parentId: 'action-2' }),
-        ]),
-        isLoading: false,
-        isError: false,
-      })
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      drag('action-1@2026-01-01T00:00:00.000Z', 'action-2@2026-01-01T00:00:01.000Z', 35)
-      expect(updateActionItemMutate).not.toHaveBeenCalled()
-      expect(reorderMutate).not.toHaveBeenCalled()
-    })
-  })
-
-  describe('cycle prevention (nesting a parent into its own descendant)', () => {
-    // The incident this guards against: dragging a parent into one of its
-    // own grandchildren made "the whole group disappear" (a real cycle in
-    // parentId). Three-level tree — grandparent → parent → child — all
-    // expanded and visible, so a drag can actually target any level.
-    const rectsByRowId: Record<string, ReturnType<typeof rect>> = {
-      'grandparent@2026-01-01T00:00:00.000Z': rect(0),
-      'parent@2026-01-01T00:00:01.000Z': rect(40),
-      'child@2026-01-01T00:00:02.000Z': rect(80),
-    }
-
-    beforeEach(() => {
-      useAgendaMock.mockReturnValue({
-        data: makeAgenda([
-          makeAgendaItem({ blockId: 'grandparent', title: 'Grandparent' }),
-          makeAgendaItem({ blockId: 'parent', title: 'Parent', parentId: 'grandparent', occurrenceAt: '2026-01-01T00:00:01.000Z' }),
-          makeAgendaItem({ blockId: 'child', title: 'Child', parentId: 'parent', occurrenceAt: '2026-01-01T00:00:02.000Z' }),
-        ]),
-        isLoading: false,
-        isError: false,
-      })
-      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        const id = this.getAttribute?.('data-action-row-id')
-        return (id && rectsByRowId[id]) || rect(0)
-      })
-    })
-
-    afterEach(() => jest.restoreAllMocks())
-
-    const drag = (activeId: string, overId: string, overRect: ReturnType<typeof rect>, draggedTop: number) => {
-      act(() => {
-        capturedHandlers!.onDragStart({ active: { id: activeId } })
-      })
-      const event = {
-        active: { id: activeId, rect: { current: { translated: rect(draggedTop) } } },
-        over: { id: overId, rect: overRect },
-      }
-      act(() => {
-        capturedHandlers!.onDragMove(event)
-      })
-      act(() => {
-        capturedHandlers!.onDragEnd(event)
-      })
-    }
-
-    beforeEach(() => {
-      // Both sub-levels need to actually be in the DOM for a drag to reach
-      // them as `over` targets in the first place.
-      render(<ActionsListView date={new Date('2026-01-01')} />)
-      fireEvent.click(screen.getAllByLabelText('Expandir sub-acciones')[0]!)
-      fireEvent.click(screen.getAllByLabelText('Expandir sub-acciones')[0]!)
-    })
-
-    it('refuses to nest a grandparent into its own grandchild — no mutation, no indicator', () => {
-      drag('grandparent@2026-01-01T00:00:00.000Z', 'child@2026-01-01T00:00:02.000Z', rect(80), 75)
-      expect(updateActionItemMutate).not.toHaveBeenCalled()
-      expect(reorderMutate).not.toHaveBeenCalled()
-      // No ring-emerald "on" highlight anywhere — the drop-place indicator
-      // itself must never light up over a forbidden row, per Samuel's own
-      // framing: silence IS the "not allowed" signal, not an error after
-      // the fact.
-      expect(document.querySelector('.ring-emerald-400')).not.toBeInTheDocument()
-    })
-
-    it('refuses to nest a parent into its own direct child', () => {
-      drag('parent@2026-01-01T00:00:01.000Z', 'child@2026-01-01T00:00:02.000Z', rect(80), 75)
-      expect(updateActionItemMutate).not.toHaveBeenCalled()
-    })
-
-    it('refuses to reorder a grandparent above/below its own descendant, not just nesting "on" it', () => {
-      // Samuel's own framing: a parent can't "move between" its own
-      // children either — above/below bands are refused the same as "on".
-      drag('grandparent@2026-01-01T00:00:00.000Z', 'child@2026-01-01T00:00:02.000Z', rect(80), 82)
-      expect(reorderMutate).not.toHaveBeenCalled()
-      expect(updateActionItemMutate).not.toHaveBeenCalled()
-    })
-
-    it('still allows an unrelated drop — the guard only blocks a real ancestor/descendant pair', () => {
-      drag('child@2026-01-01T00:00:02.000Z', 'grandparent@2026-01-01T00:00:00.000Z', rect(0), 5)
-      expect(updateActionItemMutate).toHaveBeenCalledWith({ id: 'child', body: { parentId: 'grandparent' } }, expect.anything())
     })
   })
 })

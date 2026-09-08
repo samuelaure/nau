@@ -3,13 +3,42 @@
 import * as React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers } from 'lucide-react'
+import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play, Trash2 } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
 import type { AgendaItem } from '@/hooks/use-agenda-api'
 
-/** ~macOS/Notion/Linear's long-press threshold for "hold to reveal options" — not tunable per-instance; one feel across the app. */
-const LONG_PRESS_MS = 500
+/**
+ * How late something is, as a background wash — ported verbatim from
+ * `AgendaRow.tsx` (Samuel, 2026-09-11: "recupera los indicadores visuales
+ * de arrastre y pospuesto que se tiene en AgendaView"). Kept as its own
+ * copy rather than a shared import: `AgendaRow` is quarantined behind the
+ * "AgendaView" tab per this file's own header comment, and the two rows'
+ * styling is otherwise deliberately independent (different left cluster,
+ * different tree structure) — importing one function from a component
+ * this one explicitly does not share code with would be a stranger
+ * coupling than just keeping the four-line scale duplicated.
+ *
+ * The server reports lateness as a multiple of the schedule's own
+ * interval, so a daily habit and a monthly one turn red at the same
+ * *relative* point rather than the same number of days. Fully red at two
+ * intervals late: one interval is a slip, two is a decision not to do it.
+ */
+function overdueTint(overdue: number): string {
+  if (overdue <= 0) return ''
+  if (overdue < 0.5) return 'bg-amber-50/60 dark:bg-amber-500/5'
+  if (overdue < 1) return 'bg-amber-100/70 dark:bg-amber-500/10'
+  if (overdue < 2) return 'bg-orange-100/70 dark:bg-orange-500/15'
+  return 'bg-red-100/80 dark:bg-red-500/20'
+}
+
+/** Same formatting AgendaRow.tsx/AgendaView.tsx already use — duplicated rather than shared, same reasoning as `overdueTint`'s own comment above. */
+function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return m ? `${h} h ${m} min` : `${h} h`
+}
 
 /**
  * One row in Actions' own list — not `AgendaRow` (agenda-view's occurrence
@@ -35,6 +64,7 @@ const LONG_PRESS_MS = 500
  */
 export function ActionRow({
   item,
+  viewScale,
   hasChildren,
   childCount,
   childrenExpanded,
@@ -43,7 +73,9 @@ export function ActionRow({
   onCancel,
   onMoveToTomorrow,
   onMoveToThisWeek,
+  onDelete,
   onTitleChange,
+  onEstimateChange,
   onOpenInBlockEditor,
   onMoveTo,
   onAssign,
@@ -53,6 +85,17 @@ export function ActionRow({
   onAutoFocusConsumed,
 }: {
   item: AgendaItem
+  /**
+   * The scale this list itself is drawn at (`ActionsListView`'s own
+   * `scale` prop) — compared against `item.ownScale` to tell a row that
+   * genuinely belongs to this period from one rolled up from a finer one
+   * (only ever present at all when `ActionsPeriodControls`' "sub-periodos"
+   * toggle is on — see `use-agenda-api.ts`'s own `includeSubPeriods`).
+   * Samuel, 2026-09-11: "deberían estar identificadas visualmente
+   * separando las que son de periodos inferiores... de las que son
+   * propiamente del periodo."
+   */
+  viewScale: string
   hasChildren: boolean
   /** Direct children count in the current list — 0 renders no counter, matching Badges' "silence means nothing to say" rule elsewhere in this codebase. */
   childCount: number
@@ -62,7 +105,19 @@ export function ActionRow({
   onCancel: () => void
   onMoveToTomorrow: () => void
   onMoveToThisWeek: () => void
+  /** Right-click menu's own "Eliminar" — deletes the block outright, same as BlockEditor.tsx's own delete (no confirm() dialog there either, so none added here for consistency). */
+  onDelete: () => void
   onTitleChange: (nextTitle: string) => void
+  /**
+   * Samuel, 2026-09-14: "recuperar la función de asignar un estimado de
+   * tiempo a las acciones" — `estimateMinutes` already flows end-to-end on
+   * the backend and has a working input in `ItemComposer.tsx` (the
+   * quarantined AgendaView tab's own "+" form), but neither creating nor
+   * editing an item through THIS list ever had a way to set it. `null`
+   * clears the estimate (the badge below disappears — Badges' own "silence
+   * means nothing to say" rule already governs every other badge here).
+   */
+  onEstimateChange: (nextMinutes: number | null) => void
   onOpenInBlockEditor: () => void
   /** Calendar icon — "move to" a period/project. Disabled placeholder until nau#149's hierarchical navigator lands (this is Actions' own copy of the same gap ActionsSection.tsx's MoveTo already flags). */
   onMoveTo?: () => void
@@ -117,52 +172,69 @@ export function ActionRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const [isMenuOpen, setIsMenuOpen] = React.useState(false)
+  // Where the context menu opens — the actual cursor position at the
+  // moment of right-click, not anchored to any one control on the row.
+  // `null` means closed. Samuel, 2026-09-15, after trying the checkbox's
+  // own hold-click first: "no es intuitivo... vamos a quitar el hold-click
+  // en el checkmark para reemplazarlo por el right-click con trackeo de
+  // posición para que el menú se posicione donde está el mouse."
+  const [menuPosition, setMenuPosition] = React.useState<{ x: number; y: number } | null>(null)
   const menuRef = React.useRef<HTMLDivElement>(null)
-  const longPressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Distinguishes "long-press fired, suppress the upcoming click-driven
-  // toggle" from a normal short click — without this a long-press that
-  // opens the menu would also immediately toggle completion underneath it.
-  const longPressFired = React.useRef(false)
 
   React.useEffect(() => {
-    if (!isMenuOpen) return
+    if (!menuPosition) return
     const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setIsMenuOpen(false)
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuPosition(null)
     }
     document.addEventListener('mousedown', onPointerDown)
     return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [isMenuOpen])
-
-  const clearLongPressTimer = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current)
-      longPressTimer.current = null
-    }
-  }
-
-  const handleCheckboxMouseDown = () => {
-    longPressFired.current = false
-    longPressTimer.current = setTimeout(() => {
-      longPressFired.current = true
-      setIsMenuOpen(true)
-    }, LONG_PRESS_MS)
-  }
-
-  const handleCheckboxMouseUp = () => {
-    clearLongPressTimer()
-  }
+  }, [menuPosition])
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.preventDefault() // this is a <button>, not a real checkbox <input> — see below for why
-    if (longPressFired.current) {
-      // The long-press already opened the menu; this trailing click (from
-      // the same press-release) must not also toggle completion.
-      longPressFired.current = false
-      return
-    }
     onToggleComplete(!item.done)
   }
+
+  // A row rolled up from a finer scale than this list itself is drawn at —
+  // only possible at all when ActionsPeriodControls' "sub-periodos" toggle
+  // requested them (use-agenda-api.ts's includeSubPeriods), never a normal
+  // state otherwise. Compared by string equality, not typicalMs: the view
+  // already knows its own scale id, and `ownScale` is that same vocabulary
+  // (`AgendaPeriod`/`ScaleId`), so there's nothing to resolve through the
+  // time registry just to answer "same or different".
+  const isSubPeriodItem = item.ownScale !== viewScale
+  // A habit collapsed into one representative row standing in for several
+  // real occurrences — see OccurrencesService.inView's own comment on why
+  // collapsing (not omitting) was the choice. Only possible when
+  // isSubPeriodItem is also true (collapsing only ever happens at a scale
+  // coarser than the habit's own), but checked independently since a
+  // future non-recurring rollup case should never accidentally inherit
+  // this badge.
+  const occurrenceBadge = item.occurrenceCount > 1 ? item.occurrenceCount : null
+
+  // "Sin título" isn't a placeholder — it's the real, literal `title`
+  // AgendaService writes server-side for any block with no text at all
+  // (agenda.service.ts's own `toItem`: `props.text || props.name || 'Sin
+  // título'`). Passed straight through to EditableText's `value` before
+  // this, it read as real content the user had to select-all-and-delete
+  // before typing a real title — Samuel, 2026-09-14: "el 'Sin título' no
+  // es un simple placeholder, es literalmente texto que hay que eliminar
+  // para colocar el otro." Treated as empty here instead, with the same
+  // string handed to `placeholder` — EditableText already renders
+  // `draft || placeholder` in its own display state, so an empty `value`
+  // shows exactly this text, faded, same as a genuinely-empty title
+  // always has, and typing starts a real title with nothing to clear
+  // first. The one real ambiguity this can't resolve — a title someone
+  // deliberately set to the literal words "Sin título" — is already
+  // indistinguishable at the source (the backend uses this exact string
+  // as its own empty-sentinel), not a new gap this introduces.
+  const isUntitled = item.title === 'Sin título'
+
+  // "arrastrada ×N" badge's own date — same computation AgendaRow.tsx uses,
+  // ported alongside overdueTint.
+  const carriedOn = item.carriedFrom
+    ? new Date(item.carriedFrom).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+    : null
 
   return (
     <div
@@ -180,8 +252,32 @@ export function ActionRow({
       className={cn(
         'group relative flex items-center gap-2 rounded-lg px-2 py-1.5',
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
+        // Recurring-item wash — Samuel, 2026-09-14: "vamos a reforzar la
+        // identificación visual de las acciones recurrentes... con un
+        // fondo ligeramente colorado", on top of ActionsSection's own
+        // Repeat-icon badge (kept as-is, see the badge below) rather than
+        // replacing it — a second, independent signal, not a redesign of
+        // the first. Placed BEFORE overdueTint so overdue's own wash (a
+        // more urgent signal — something is actually late) wins when a
+        // habit is also overdue, instead of the two competing on identical
+        // specificity.
+        item.isHabit && 'bg-violet-50/50 dark:bg-violet-500/5',
+        // Overdue wash — ported from AgendaRow.tsx (see overdueTint's own
+        // comment). Applied before isDragging/done so those still win
+        // visually when they co-occur (an overdue item mid-drag or already
+        // completed shouldn't fight the tint for attention).
+        overdueTint(item.overdue),
         isDragging && 'opacity-60 shadow-lg',
         item.done && 'opacity-60',
+        // A rolled-up sub-period item reads visually distinct from this
+        // period's own rows — Samuel's own explicit ask, not just a nice-
+        // to-have: without this, a shown-by-toggle day inside a week view
+        // looks identical to a genuine week-level item, which defeats the
+        // point of labeling where something actually lives. Dashed border
+        // + slightly lower opacity, not a background tint — a tint would
+        // collide with the 'on' drop highlight below and with `item.done`'s
+        // own opacity, both of which can co-occur with this.
+        isSubPeriodItem && 'border border-dashed border-gray-200 opacity-80 dark:border-gray-700',
         // 'on': the whole row highlights — it's about to become the
         // dragged item's parent. 'above'/'below' get a thin insertion line
         // instead (rendered below, absolutely positioned) rather than a
@@ -200,6 +296,21 @@ export function ActionRow({
         // what's left to reach this handler.
         onOpenInBlockEditor()
       }}
+      onContextMenu={(e) => {
+        // Replaces the checkbox's own hold-click for this same menu —
+        // Samuel, 2026-09-15, after actually trying hold-click: "funciona
+        // perfecto, aunque no es intuitivo... vamos a quitar el hold-click
+        // en el checkmark para reemplazarlo por el right-click." The whole
+        // row is the target, not just the checkbox, matching how a native
+        // context menu works — right-click anywhere on the row opens it.
+        // `preventDefault` is what actually stops the browser's own menu
+        // from appearing underneath — Samuel's other report ("cuando doy
+        // doble click salen las opciones de Chrome" was actually this: no
+        // context-menu handler existed at all before this, so every right-
+        // click fell through to Chrome's native one).
+        e.preventDefault()
+        setMenuPosition({ x: e.clientX, y: e.clientY })
+      }}
     >
       {dropIndicator === 'above' && (
         <div className="absolute -top-px left-2 right-2 h-0.5 rounded-full bg-emerald-500" />
@@ -215,6 +326,35 @@ export function ActionRow({
         className="shrink-0 cursor-grab touch-none text-transparent transition-colors hover:text-gray-500 active:cursor-grabbing group-hover:text-gray-300 dark:group-hover:text-gray-600 dark:hover:text-gray-400"
       >
         <GripVertical className="h-4 w-4" />
+      </button>
+
+      {/*
+        [Play icon] — placeholder, no behaviour yet. Samuel, 2026-09-14:
+        "agregar un ícono de 'Play' on-hover entre los 6 puntos del
+        drag-n-drop y el toggle sub-items icon... por ahora no tiene uso,
+        pero lo dejarás con la nota y referencia al issue" — for a future
+        "selección y medición de tiempo invertido en la acción" (active
+        time-tracking, start/stop across sessions, per nau#163's own
+        design). `disabled`, not a stubbed onClick: a clickable button
+        that silently does nothing is worse than one that visibly can't be
+        clicked yet — the cursor and lack of any hover-response on the
+        icon itself both say "not wired up" without needing a tooltip
+        explaining why a click did nothing.
+
+        Same visible-on-row-hover treatment as the drag handle just
+        above (text-transparent → group-hover reveals it), not the
+        sub-action toggle's always-reserved-space pattern below — this
+        icon has no state to reflect yet (no timer is ever running from
+        here), so there is nothing lost by letting it disappear
+        entirely when the row isn't hovered.
+      */}
+      <button
+        disabled
+        title="Medir tiempo invertido — próximamente (nau#163)"
+        aria-label="Medir tiempo invertido — próximamente"
+        className="shrink-0 cursor-not-allowed text-transparent transition-colors group-hover:text-gray-300 dark:group-hover:text-gray-600"
+      >
+        <Play className="h-4 w-4" />
       </button>
 
       {/* [sub-action toggle icon] — before the checkmark, per spec. Always reserves its width (even with no children) so rows align in a column regardless of which rows have sub-actions. */}
@@ -233,66 +373,34 @@ export function ActionRow({
         {childrenExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       </button>
 
-      {/* [checkmark] — click toggles complete; hold opens Cancelar/Mover a mañana/Mover a esta semana. Rendered as a <button>, not <input type="checkbox">, because a native checkbox has no long-press affordance to build the hold-to-open-menu gesture on. */}
-      <div ref={menuRef} className="relative shrink-0">
-        <button
-          onMouseDown={handleCheckboxMouseDown}
-          onMouseUp={handleCheckboxMouseUp}
-          onMouseLeave={handleCheckboxMouseUp}
-          onClick={handleCheckboxClick}
-          role="checkbox"
-          aria-checked={item.done}
-          aria-label={item.done ? 'Marcada como completada' : 'Marcar como completada'}
-          className={cn(
-            'flex h-4 w-4 items-center justify-center rounded-[3px] border transition-colors',
-            item.done
-              ? 'border-emerald-600 bg-emerald-600 text-white'
-              : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
-          )}
-        >
-          {item.done && <Check className="h-3 w-3" />}
-        </button>
-
-        {isMenuOpen && (
-          <div className="absolute left-0 top-full z-20 mt-1 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
-            <button
-              onClick={() => {
-                setIsMenuOpen(false)
-                onCancel()
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              <X className="h-3.5 w-3.5" />
-              Cancelar
-            </button>
-            <button
-              onClick={() => {
-                setIsMenuOpen(false)
-                onMoveToTomorrow()
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              <CalendarClock className="h-3.5 w-3.5" />
-              Mover a mañana
-            </button>
-            <button
-              onClick={() => {
-                setIsMenuOpen(false)
-                onMoveToThisWeek()
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              <CalendarClock className="h-3.5 w-3.5" />
-              Mover a esta semana
-            </button>
-          </div>
+      {/* [checkmark] — click toggles complete. Right-click anywhere on the row (not just here) opens Cancelar/Mover a mañana/Mover a esta semana/Eliminar — see the row root's own onContextMenu. Rendered as a <button>, not <input type="checkbox">, only because a plain <input> can't take the icon-swap styling (square/circle, filled-when-done) this row already had before right-click existed. */}
+      <button
+        onClick={handleCheckboxClick}
+        role="checkbox"
+        aria-checked={item.done}
+        aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
+        className={cn(
+          'flex h-4 w-4 shrink-0 items-center justify-center border transition-colors',
+          // A square completes, a circle is performed — decided in 2022,
+          // already the shape AgendaRow.tsx/EditableItem.tsx use; ported
+          // here as the same reinforcement request that added the
+          // violet wash above, Samuel: "vamos a mantener el indicador
+          // visual de recurrencia... y también reforzar... con el
+          // circle checkmark."
+          item.isHabit ? 'rounded-full' : 'rounded-[3px]',
+          item.done
+            ? 'border-emerald-600 bg-emerald-600 text-white'
+            : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
         )}
-      </div>
+      >
+        {item.done && <Check className="h-3 w-3" />}
+      </button>
 
       {/* [title] — click to edit in-place; the rest of the row's double-click-to-open never fires from here (EditableText owns its own click). */}
       <div className="min-w-0 flex-1" onDoubleClick={(e) => e.stopPropagation()}>
         <EditableText
-          value={item.title}
+          value={isUntitled ? '' : item.title}
+          placeholder="Sin título"
           onSave={onTitleChange}
           singleLine
           label="el título"
@@ -305,6 +413,50 @@ export function ActionRow({
         />
       </div>
 
+      {/* Habit/recurrence indicator — kept exactly as ActionsSection.tsx's
+          own Badges component renders it (bare Repeat icon, "Hábito"
+          tooltip, no label text) per Samuel's own instruction: "vas a
+          mantener el indicador visual de recurrencia como está en
+          ActionsSection". The circle checkmark and violet wash above are
+          the NEW reinforcement; this icon is deliberately unchanged. */}
+      {item.isHabit && (
+        <span
+          className="inline-flex shrink-0 items-center gap-0.5 text-gray-400 dark:text-gray-500"
+          title="Hábito"
+        >
+          <Repeat className="h-3 w-3" />
+        </span>
+      )}
+
+      {/* Sub-period badge — the day (or whatever finer period) this rolled-up
+          row actually belongs to, so "shown here but not really this
+          period's own" reads at a glance rather than only through the
+          dashed-border styling on the row itself, which alone wouldn't say
+          WHICH other period. es-ES day/month, short form — enough to
+          place it without competing with the title for width. */}
+      {isSubPeriodItem && (
+        <span
+          className="shrink-0 rounded border border-gray-200 px-1 py-0.5 text-[10px] font-medium text-gray-400 dark:border-gray-700 dark:text-gray-500"
+          title="Planificada en un período inferior, mostrada aquí por el toggle de sub-periodos"
+        >
+          {new Date(item.shownAt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+        </span>
+      )}
+
+      {/* Occurrence-count badge — a habit collapsed into one row standing
+          in for several real occurrences this period (see
+          OccurrencesService.inView's own comment). Distinct from the
+          sub-items counter below: this counts OCCURRENCES OF THIS SAME
+          block, not distinct children. */}
+      {occurrenceBadge !== null && (
+        <span
+          className="flex shrink-0 items-center gap-0.5 rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+          title={`${occurrenceBadge} ocurrencias en este período`}
+        >
+          ×{occurrenceBadge}
+        </span>
+      )}
+
       {/* [number + sub-items icon] — right after the title, only when there's something to say. */}
       {childCount > 0 && (
         <span
@@ -315,6 +467,34 @@ export function ActionRow({
           {childCount}
         </span>
       )}
+
+      {/* "arrastrada ×N" / "pospuesta ×N" — ported from AgendaRow.tsx.
+          Two separate badges because they mean different things: time
+          passing (carried, unattended across periods) is not a decision,
+          while a manual reschedule is — one number would hide which
+          happened, same reasoning AgendaRow's own comment states. */}
+      {carriedOn && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+          title={`Sin completar desde el ${carriedOn}`}
+        >
+          <CornerDownRight className="h-3 w-3" />
+          arrastrada ×{item.carriedPeriods}
+        </span>
+      )}
+
+      {item.rescheduledCount > 0 && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-100 px-1.5 py-px text-[10px] font-medium text-sky-700 dark:bg-sky-500/15 dark:text-sky-400"
+          title="Veces que la has pospuesto a mano"
+        >
+          <MoveRight className="h-3 w-3" />
+          pospuesta ×{item.rescheduledCount}
+        </span>
+      )}
+
+      {/* Estimated-duration badge — click to edit/assign. See EstimateBadge's own comment for why it's a small popover rather than an inline swap like the title's. Last of the informational badges, right before the right-side action cluster, since it's interactive (not just informational) the way every badge above it is. */}
+      <EstimateBadge minutes={item.estimateMinutes} onChange={onEstimateChange} />
 
       {/* Right cluster: calendar (move to) / person (assign) / open-in-BlockEditor. flex-1 above already opened the gap; this cluster just needs ml-auto is not itself required since the flex-1 wrapper (title's min-w-0 flex-1) plus this row's own items-center already produce the separation — see the width the title's flex-1 leaves. */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -354,6 +534,168 @@ export function ActionRow({
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
+
+      {/* Right-click menu — Cancelar/Mover a mañana/Mover a esta semana/
+          Eliminar, at the cursor's own position (`fixed`, not anchored to
+          any control on the row). Rendered outside the row's own flex
+          flow deliberately — `fixed` positioning needs no participation
+          in this row's layout, and keeping it as a sibling here (rather
+          than a portal to `document.body`) is enough since it only ever
+          needs to render above this row's own siblings, which z-20
+          already guarantees against every other row's own stacking
+          context. */}
+      {menuPosition && (
+        <div
+          ref={menuRef}
+          style={{ left: menuPosition.x, top: menuPosition.y }}
+          className="fixed z-20 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+        >
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onCancel()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <X className="h-3.5 w-3.5" />
+            Cancelar
+          </button>
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onMoveToTomorrow()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <CalendarClock className="h-3.5 w-3.5" />
+            Mover a mañana
+          </button>
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onMoveToThisWeek()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <CalendarClock className="h-3.5 w-3.5" />
+            Mover a esta semana
+          </button>
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onDelete()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Eliminar
+          </button>
+        </div>
+      )}
     </div>
+  )
+}
+
+/**
+ * Click-to-edit duration badge — Samuel, 2026-09-14: "recuperar la función
+ * de asignar un estimado de tiempo a las acciones." `ItemComposer.tsx` has
+ * this same field at CREATE time; this is the missing piece — setting or
+ * changing it on an EXISTING row, which the current Acciones list never
+ * offered at all (only the quarantined AgendaView tab's own composer did).
+ *
+ * A plain `<input type="number">` rather than reusing `EditableText` —
+ * that component is built around single/multi-line prose (a title), not a
+ * bounded numeric value, and would need its own numeric-parsing branch
+ * bolted on for one caller. Follows the same click-to-edit shape as the
+ * title next to it, just with its own small popover instead of swapping
+ * in place — a bare number with no unit reads ambiguously inline ("30"
+ * could be anything), so the input needs the "min" label INSIDE the
+ * editing state, which a plain inline swap (like the title's own) has no
+ * room for at this badge's size.
+ */
+function EstimateBadge({
+  minutes,
+  onChange,
+}: {
+  minutes: number | null
+  onChange: (nextMinutes: number | null) => void
+}) {
+  const [isEditing, setIsEditing] = React.useState(false)
+  const [draft, setDraft] = React.useState('')
+  const inputRef = React.useRef<HTMLInputElement>(null)
+
+  const startEditing = () => {
+    setDraft(minutes != null ? String(minutes) : '')
+    setIsEditing(true)
+  }
+
+  // Focuses the instant the popover mounts — same "click to edit, type
+  // immediately" expectation EditableText's own click-to-edit already sets
+  // for the title right next to this badge.
+  React.useEffect(() => {
+    if (isEditing) inputRef.current?.focus()
+  }, [isEditing])
+
+  const commit = () => {
+    setIsEditing(false)
+    const trimmed = draft.trim()
+    if (trimmed === '') {
+      if (minutes != null) onChange(null) // cleared — only a real change writes
+      return
+    }
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed <= 0) return // invalid input — silently discarded, same as leaving the field as it was
+    if (parsed !== minutes) onChange(Math.round(parsed))
+  }
+
+  if (isEditing) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-300 bg-white px-1 py-0.5 text-[10px] dark:border-emerald-700 dark:bg-gray-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <input
+          ref={inputRef}
+          type="number"
+          min={0}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            } else if (e.key === 'Escape') {
+              setIsEditing(false)
+            }
+          }}
+          placeholder="0"
+          className="w-10 bg-transparent text-gray-700 outline-none dark:text-gray-200"
+        />
+        min
+      </span>
+    )
+  }
+
+  // Silence means nothing to say (Badges' own rule, elsewhere in this
+  // file) — an unestimated item shows a faint "+" affordance rather than
+  // nothing at all, since this is the one badge meant to be clicked into
+  // existence rather than only edited once already present.
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation()
+        startEditing()
+      }}
+      title={minutes != null ? 'Cambiar estimación' : 'Asignar una estimación de tiempo'}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium transition-colors',
+        minutes != null
+          ? 'text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-gray-700'
+          : 'text-transparent group-hover:text-gray-300 hover:!bg-gray-100 hover:!text-gray-500 dark:group-hover:text-gray-600',
+      )}
+    >
+      {minutes != null ? formatDuration(minutes) : '+ min'}
+    </button>
   )
 }

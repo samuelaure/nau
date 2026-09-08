@@ -27,3 +27,15 @@ export function readPersisted<T extends string>(key: string, isValid: (value: st
   const stored = localStorage.getItem(key)
   return stored !== null && isValid(stored) ? stored : fallback
 }
+
+/**
+ * Same rule, for a plain boolean field (`actions-period-store.ts`'s
+ * `showSubPeriods`/`showCompleted`) — the enum-shaped `readPersisted` above
+ * would need a two-value `isValid` for this anyway, so this is that, spelled
+ * out once instead of at every boolean call site.
+ */
+export function readPersistedBoolean(key: string, fallback: boolean): boolean {
+  if (typeof window === 'undefined') return fallback
+  const stored = localStorage.getItem(key)
+  return stored === 'true' ? true : stored === 'false' ? false : fallback
+}
