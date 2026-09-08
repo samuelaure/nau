@@ -45,10 +45,14 @@ const isRootItem = (item: AgendaItem, owed: ReadonlySet<string>): boolean => !it
  * tmp/flows/IMPLEMENTATION-PLAN.md §4 for the full design log and the
  * decisions this component embodies.
  *
- * Deliberately does not touch `Dashboard.tsx`/`ActionsSection.tsx`/
- * `EditableItem.tsx` — those still serve the quarantined "ActionsSection"
- * tab (content-topbar.tsx) until nau#146 consolidates them.
+ * `Dashboard.tsx`/`ActionsSection.tsx`/`EditableItem.tsx` and their own
+ * "ActionsSection"/"AgendaView"/"HomeCapture" tabs — the parallel
+ * "actions" implementation this component's own arrival was meant to
+ * replace — were deleted outright 2026-09-15, once this component's
+ * function fully covered what they did (Samuel: "los revisé y sus
+ * funciones ya fueron absorbidas en su totalidad").
  *
+
  * `scale`/`anchor`, not a fixed `date: Date` — generalized so a period-view
  * container (the jerárquico-expandible pattern PeriodBlock.tsx's legacy
  * already proved, one instance per visible period — day, week, whichever)
