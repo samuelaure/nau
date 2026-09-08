@@ -3,13 +3,10 @@
 import * as React from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play } from 'lucide-react'
+import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play, Trash2 } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
 import type { AgendaItem } from '@/hooks/use-agenda-api'
-
-/** ~macOS/Notion/Linear's long-press threshold for "hold to reveal options" — not tunable per-instance; one feel across the app. */
-const LONG_PRESS_MS = 500
 
 /**
  * How late something is, as a background wash — ported verbatim from
@@ -76,6 +73,7 @@ export function ActionRow({
   onCancel,
   onMoveToTomorrow,
   onMoveToThisWeek,
+  onDelete,
   onTitleChange,
   onEstimateChange,
   onOpenInBlockEditor,
@@ -107,6 +105,8 @@ export function ActionRow({
   onCancel: () => void
   onMoveToTomorrow: () => void
   onMoveToThisWeek: () => void
+  /** Right-click menu's own "Eliminar" — deletes the block outright, same as BlockEditor.tsx's own delete (no confirm() dialog there either, so none added here for consistency). */
+  onDelete: () => void
   onTitleChange: (nextTitle: string) => void
   /**
    * Samuel, 2026-09-14: "recuperar la función de asignar un estimado de
@@ -172,50 +172,26 @@ export function ActionRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const [isMenuOpen, setIsMenuOpen] = React.useState(false)
+  // Where the context menu opens — the actual cursor position at the
+  // moment of right-click, not anchored to any one control on the row.
+  // `null` means closed. Samuel, 2026-09-15, after trying the checkbox's
+  // own hold-click first: "no es intuitivo... vamos a quitar el hold-click
+  // en el checkmark para reemplazarlo por el right-click con trackeo de
+  // posición para que el menú se posicione donde está el mouse."
+  const [menuPosition, setMenuPosition] = React.useState<{ x: number; y: number } | null>(null)
   const menuRef = React.useRef<HTMLDivElement>(null)
-  const longPressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Distinguishes "long-press fired, suppress the upcoming click-driven
-  // toggle" from a normal short click — without this a long-press that
-  // opens the menu would also immediately toggle completion underneath it.
-  const longPressFired = React.useRef(false)
 
   React.useEffect(() => {
-    if (!isMenuOpen) return
+    if (!menuPosition) return
     const onPointerDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setIsMenuOpen(false)
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuPosition(null)
     }
     document.addEventListener('mousedown', onPointerDown)
     return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [isMenuOpen])
-
-  const clearLongPressTimer = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current)
-      longPressTimer.current = null
-    }
-  }
-
-  const handleCheckboxMouseDown = () => {
-    longPressFired.current = false
-    longPressTimer.current = setTimeout(() => {
-      longPressFired.current = true
-      setIsMenuOpen(true)
-    }, LONG_PRESS_MS)
-  }
-
-  const handleCheckboxMouseUp = () => {
-    clearLongPressTimer()
-  }
+  }, [menuPosition])
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.preventDefault() // this is a <button>, not a real checkbox <input> — see below for why
-    if (longPressFired.current) {
-      // The long-press already opened the menu; this trailing click (from
-      // the same press-release) must not also toggle completion.
-      longPressFired.current = false
-      return
-    }
     onToggleComplete(!item.done)
   }
 
@@ -320,6 +296,21 @@ export function ActionRow({
         // what's left to reach this handler.
         onOpenInBlockEditor()
       }}
+      onContextMenu={(e) => {
+        // Replaces the checkbox's own hold-click for this same menu —
+        // Samuel, 2026-09-15, after actually trying hold-click: "funciona
+        // perfecto, aunque no es intuitivo... vamos a quitar el hold-click
+        // en el checkmark para reemplazarlo por el right-click." The whole
+        // row is the target, not just the checkbox, matching how a native
+        // context menu works — right-click anywhere on the row opens it.
+        // `preventDefault` is what actually stops the browser's own menu
+        // from appearing underneath — Samuel's other report ("cuando doy
+        // doble click salen las opciones de Chrome" was actually this: no
+        // context-menu handler existed at all before this, so every right-
+        // click fell through to Chrome's native one).
+        e.preventDefault()
+        setMenuPosition({ x: e.clientX, y: e.clientY })
+      }}
     >
       {dropIndicator === 'above' && (
         <div className="absolute -top-px left-2 right-2 h-0.5 rounded-full bg-emerald-500" />
@@ -382,68 +373,28 @@ export function ActionRow({
         {childrenExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       </button>
 
-      {/* [checkmark] — click toggles complete; hold opens Cancelar/Mover a mañana/Mover a esta semana. Rendered as a <button>, not <input type="checkbox">, because a native checkbox has no long-press affordance to build the hold-to-open-menu gesture on. */}
-      <div ref={menuRef} className="relative shrink-0">
-        <button
-          onMouseDown={handleCheckboxMouseDown}
-          onMouseUp={handleCheckboxMouseUp}
-          onMouseLeave={handleCheckboxMouseUp}
-          onClick={handleCheckboxClick}
-          role="checkbox"
-          aria-checked={item.done}
-          aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
-          className={cn(
-            'flex h-4 w-4 items-center justify-center border transition-colors',
-            // A square completes, a circle is performed — decided in 2022,
-            // already the shape AgendaRow.tsx/EditableItem.tsx use; ported
-            // here as the same reinforcement request that added the
-            // violet wash above, Samuel: "vamos a mantener el indicador
-            // visual de recurrencia... y también reforzar... con el
-            // circle checkmark."
-            item.isHabit ? 'rounded-full' : 'rounded-[3px]',
-            item.done
-              ? 'border-emerald-600 bg-emerald-600 text-white'
-              : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
-          )}
-        >
-          {item.done && <Check className="h-3 w-3" />}
-        </button>
-
-        {isMenuOpen && (
-          <div className="absolute left-0 top-full z-20 mt-1 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
-            <button
-              onClick={() => {
-                setIsMenuOpen(false)
-                onCancel()
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              <X className="h-3.5 w-3.5" />
-              Cancelar
-            </button>
-            <button
-              onClick={() => {
-                setIsMenuOpen(false)
-                onMoveToTomorrow()
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              <CalendarClock className="h-3.5 w-3.5" />
-              Mover a mañana
-            </button>
-            <button
-              onClick={() => {
-                setIsMenuOpen(false)
-                onMoveToThisWeek()
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              <CalendarClock className="h-3.5 w-3.5" />
-              Mover a esta semana
-            </button>
-          </div>
+      {/* [checkmark] — click toggles complete. Right-click anywhere on the row (not just here) opens Cancelar/Mover a mañana/Mover a esta semana/Eliminar — see the row root's own onContextMenu. Rendered as a <button>, not <input type="checkbox">, only because a plain <input> can't take the icon-swap styling (square/circle, filled-when-done) this row already had before right-click existed. */}
+      <button
+        onClick={handleCheckboxClick}
+        role="checkbox"
+        aria-checked={item.done}
+        aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
+        className={cn(
+          'flex h-4 w-4 shrink-0 items-center justify-center border transition-colors',
+          // A square completes, a circle is performed — decided in 2022,
+          // already the shape AgendaRow.tsx/EditableItem.tsx use; ported
+          // here as the same reinforcement request that added the
+          // violet wash above, Samuel: "vamos a mantener el indicador
+          // visual de recurrencia... y también reforzar... con el
+          // circle checkmark."
+          item.isHabit ? 'rounded-full' : 'rounded-[3px]',
+          item.done
+            ? 'border-emerald-600 bg-emerald-600 text-white'
+            : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
         )}
-      </div>
+      >
+        {item.done && <Check className="h-3 w-3" />}
+      </button>
 
       {/* [title] — click to edit in-place; the rest of the row's double-click-to-open never fires from here (EditableText owns its own click). */}
       <div className="min-w-0 flex-1" onDoubleClick={(e) => e.stopPropagation()}>
@@ -583,6 +534,64 @@ export function ActionRow({
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
+
+      {/* Right-click menu — Cancelar/Mover a mañana/Mover a esta semana/
+          Eliminar, at the cursor's own position (`fixed`, not anchored to
+          any control on the row). Rendered outside the row's own flex
+          flow deliberately — `fixed` positioning needs no participation
+          in this row's layout, and keeping it as a sibling here (rather
+          than a portal to `document.body`) is enough since it only ever
+          needs to render above this row's own siblings, which z-20
+          already guarantees against every other row's own stacking
+          context. */}
+      {menuPosition && (
+        <div
+          ref={menuRef}
+          style={{ left: menuPosition.x, top: menuPosition.y }}
+          className="fixed z-20 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+        >
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onCancel()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <X className="h-3.5 w-3.5" />
+            Cancelar
+          </button>
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onMoveToTomorrow()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <CalendarClock className="h-3.5 w-3.5" />
+            Mover a mañana
+          </button>
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onMoveToThisWeek()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            <CalendarClock className="h-3.5 w-3.5" />
+            Mover a esta semana
+          </button>
+          <button
+            onClick={() => {
+              setMenuPosition(null)
+              onDelete()
+            }}
+            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Eliminar
+          </button>
+        </div>
+      )}
     </div>
   )
 }

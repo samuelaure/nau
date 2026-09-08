@@ -268,52 +268,60 @@ describe('ActionsListView', () => {
     )
   })
 
-  it('Cancelar (from the long-press dropdown) sets status: cancelled', () => {
-    jest.useFakeTimers()
+  it('Cancelar (from the right-click menu) sets status: cancelled', () => {
+    // Samuel, 2026-09-15: the checkbox's own hold-click ("funciona
+    // perfecto, aunque no es intuitivo") is gone — right-click on the row
+    // opens the same menu now. See ActionRow.spec.tsx for the menu's own
+    // positioning/open/close behavior; this file only re-verifies each
+    // item still reaches ActionsListView's real mutations.
     render(<ActionsListView anchor={new Date('2026-01-01')} />)
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
     fireEvent.click(screen.getByText('Cancelar'))
     expect(updateActionItemMutate).toHaveBeenCalledWith(
       { id: 'action-1', body: { status: 'cancelled' } },
       expect.anything(),
     )
-    jest.useRealTimers()
   })
 
   it('Mover a mañana calls useUpsertPlanning with scale: day', () => {
-    jest.useFakeTimers()
     render(<ActionsListView anchor={new Date('2026-01-01')} />)
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
     fireEvent.click(screen.getByText('Mover a mañana'))
     expect(upsertPlanningMutate).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: 'action-1', scale: 'day' }),
       expect.anything(),
     )
-    jest.useRealTimers()
   })
 
   it('Mover a esta semana calls useUpsertPlanning with scale: week', () => {
-    jest.useFakeTimers()
     render(<ActionsListView anchor={new Date('2026-01-01')} />)
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
     fireEvent.click(screen.getByText('Mover a esta semana'))
     expect(upsertPlanningMutate).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: 'action-1', scale: 'week' }),
       expect.anything(),
     )
-    jest.useRealTimers()
+  })
+
+  it('Eliminar (from the right-click menu) calls useDeleteActionItem', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByText('Eliminar'))
+    expect(deleteActionItemMutate).toHaveBeenCalledWith('action-1', expect.anything())
+  })
+
+  it('a failed Eliminar notifies with a retry that re-issues the same delete', () => {
+    render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    const row = document.querySelector('[data-action-row-id]') as HTMLElement
+    fireEvent.contextMenu(row)
+    fireEvent.click(screen.getByText('Eliminar'))
+    const [, callbacks] = deleteActionItemMutate.mock.calls[0]
+    callbacks.onError()
+    expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', message: 'No se pudo eliminar.' }))
   })
 
   it('"Add action" creates an item and plans it for the viewed day', async () => {

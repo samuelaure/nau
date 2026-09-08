@@ -65,6 +65,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -74,7 +75,7 @@ describe('ActionRow', () => {
     expect(screen.getByText('Buy milk')).toBeInTheDocument()
   })
 
-  it('a short click on the checkmark toggles completion, does not open the menu', () => {
+  it('a click on the checkmark toggles completion, does not open the menu', () => {
     const onToggleComplete = jest.fn()
     render(
       <ActionRow
@@ -88,6 +89,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -95,106 +97,113 @@ describe('ActionRow', () => {
       { wrapper },
     )
     const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    fireEvent.mouseUp(checkbox)
     fireEvent.click(checkbox)
     expect(onToggleComplete).toHaveBeenCalledWith(true)
     expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
   })
 
-  it('holding the checkmark past the long-press threshold opens the dropdown instead of toggling', () => {
-    const onToggleComplete = jest.fn()
-    render(
-      <ActionRow
-        item={makeItem()}
-        viewScale="day"
-        hasChildren={false}
-        childCount={0}
-        childrenExpanded={false}
-        onToggleChildrenExpanded={noop}
-        onToggleComplete={onToggleComplete}
-        onCancel={noop}
-        onMoveToTomorrow={noop}
-        onMoveToThisWeek={noop}
-        onTitleChange={noop}
-        onEstimateChange={noop}
-        onOpenInBlockEditor={noop}
-      />,
-      { wrapper },
-    )
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
-    expect(screen.getByText('Cancelar')).toBeInTheDocument()
-    fireEvent.mouseUp(checkbox)
-    fireEvent.click(checkbox)
-    // The trailing click from the same press-release must not also toggle.
-    expect(onToggleComplete).not.toHaveBeenCalled()
-  })
+  describe('right-click menu — Samuel, 2026-09-15: replaces the checkbox\'s own hold-click ("funciona perfecto, aunque no es intuitivo") with a right-click, positioned at the cursor', () => {
+    const renderRow = (handlers: Partial<{ onCancel: () => void; onMoveToTomorrow: () => void; onMoveToThisWeek: () => void; onDelete: () => void }> = {}) =>
+      render(
+        <ActionRow
+          item={makeItem()}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={handlers.onCancel ?? noop}
+          onMoveToTomorrow={handlers.onMoveToTomorrow ?? noop}
+          onMoveToThisWeek={handlers.onMoveToThisWeek ?? noop}
+          onDelete={handlers.onDelete ?? noop}
+          onTitleChange={noop}
+          onEstimateChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
 
-  it('releasing before the long-press threshold cancels the pending menu-open', () => {
-    render(
-      <ActionRow
-        item={makeItem()}
-        viewScale="day"
-        hasChildren={false}
-        childCount={0}
-        childrenExpanded={false}
-        onToggleChildrenExpanded={noop}
-        onToggleComplete={noop}
-        onCancel={noop}
-        onMoveToTomorrow={noop}
-        onMoveToThisWeek={noop}
-        onTitleChange={noop}
-        onEstimateChange={noop}
-        onOpenInBlockEditor={noop}
-      />,
-      { wrapper },
-    )
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(200)
+    it('right-clicking the row opens the menu and prevents the browser\'s own context menu', () => {
+      const { container } = renderRow()
+      const row = container.firstElementChild as HTMLElement
+      const event = fireEvent.contextMenu(row, { clientX: 120, clientY: 340 })
+      expect(event).toBe(false) // fireEvent returns false when preventDefault() was called
+      expect(screen.getByText('Cancelar')).toBeInTheDocument()
+      expect(screen.getByText('Mover a mañana')).toBeInTheDocument()
+      expect(screen.getByText('Mover a esta semana')).toBeInTheDocument()
+      expect(screen.getByText('Eliminar')).toBeInTheDocument()
     })
-    fireEvent.mouseUp(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
-    })
-    expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
-  })
 
-  it('dropdown: Cancelar/Mover a mañana/Mover a esta semana call their handlers and close the menu', () => {
-    const onCancel = jest.fn()
-    const onMoveToTomorrow = jest.fn()
-    const onMoveToThisWeek = jest.fn()
-    render(
-      <ActionRow
-        item={makeItem()}
-        viewScale="day"
-        hasChildren={false}
-        childCount={0}
-        childrenExpanded={false}
-        onToggleChildrenExpanded={noop}
-        onToggleComplete={noop}
-        onCancel={onCancel}
-        onMoveToTomorrow={onMoveToTomorrow}
-        onMoveToThisWeek={onMoveToThisWeek}
-        onTitleChange={noop}
-        onEstimateChange={noop}
-        onOpenInBlockEditor={noop}
-      />,
-      { wrapper },
-    )
-    const checkbox = screen.getByRole('checkbox', { name: 'Marcar como completada' })
-    fireEvent.mouseDown(checkbox)
-    act(() => {
-      jest.advanceTimersByTime(600)
+    it('the menu opens at the cursor\'s own position, not anchored to the checkbox', () => {
+      const { container } = renderRow()
+      const row = container.firstElementChild as HTMLElement
+      fireEvent.contextMenu(row, { clientX: 250, clientY: 480 })
+      const menu = screen.getByText('Cancelar').closest('div')!
+      expect(menu).toHaveStyle({ left: '250px', top: '480px' })
     })
-    fireEvent.click(screen.getByText('Mover a mañana'))
-    expect(onMoveToTomorrow).toHaveBeenCalledTimes(1)
-    expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+
+    it('right-clicking anywhere on the row opens it — not just near the checkbox', () => {
+      renderRow()
+      // The title itself, far from the checkbox — same row, same menu.
+      fireEvent.contextMenu(screen.getByText('Buy milk'))
+      expect(screen.getByText('Cancelar')).toBeInTheDocument()
+    })
+
+    it('Cancelar calls onCancel and closes the menu', () => {
+      const onCancel = jest.fn()
+      const { container } = renderRow({ onCancel })
+      fireEvent.contextMenu(container.firstElementChild as HTMLElement)
+      fireEvent.click(screen.getByText('Cancelar'))
+      expect(onCancel).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+    })
+
+    it('Mover a mañana calls onMoveToTomorrow and closes the menu', () => {
+      const onMoveToTomorrow = jest.fn()
+      const { container } = renderRow({ onMoveToTomorrow })
+      fireEvent.contextMenu(container.firstElementChild as HTMLElement)
+      fireEvent.click(screen.getByText('Mover a mañana'))
+      expect(onMoveToTomorrow).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+    })
+
+    it('Mover a esta semana calls onMoveToThisWeek and closes the menu', () => {
+      const onMoveToThisWeek = jest.fn()
+      const { container } = renderRow({ onMoveToThisWeek })
+      fireEvent.contextMenu(container.firstElementChild as HTMLElement)
+      fireEvent.click(screen.getByText('Mover a esta semana'))
+      expect(onMoveToThisWeek).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+    })
+
+    it('Eliminar calls onDelete and closes the menu — the new option this menu adds', () => {
+      const onDelete = jest.fn()
+      const { container } = renderRow({ onDelete })
+      fireEvent.contextMenu(container.firstElementChild as HTMLElement)
+      fireEvent.click(screen.getByText('Eliminar'))
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+    })
+
+    it('clicking outside the menu closes it without calling any handler', () => {
+      const onCancel = jest.fn()
+      const { container } = renderRow({ onCancel })
+      fireEvent.contextMenu(container.firstElementChild as HTMLElement)
+      expect(screen.getByText('Cancelar')).toBeInTheDocument()
+      fireEvent.mouseDown(document.body)
+      expect(screen.queryByText('Cancelar')).not.toBeInTheDocument()
+      expect(onCancel).not.toHaveBeenCalled()
+    })
+
+    it('right-clicking again while already open moves the menu to the new position', () => {
+      const { container } = renderRow()
+      const row = container.firstElementChild as HTMLElement
+      fireEvent.contextMenu(row, { clientX: 100, clientY: 100 })
+      fireEvent.contextMenu(row, { clientX: 400, clientY: 600 })
+      const menu = screen.getByText('Cancelar').closest('div')!
+      expect(menu).toHaveStyle({ left: '400px', top: '600px' })
+    })
   })
 
   it('sub-action toggle is disabled and invisible-styled when there are no children', () => {
@@ -210,6 +219,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -233,6 +243,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -256,6 +267,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -278,6 +290,7 @@ describe('ActionRow', () => {
             onCancel={noop}
             onMoveToTomorrow={noop}
             onMoveToThisWeek={noop}
+            onDelete={noop}
             onTitleChange={noop}
             onEstimateChange={noop}
             onOpenInBlockEditor={noop}
@@ -302,6 +315,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={onTitleChange}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -329,6 +343,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={onOpenInBlockEditor}
@@ -353,6 +368,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={onOpenInBlockEditor}
@@ -377,6 +393,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={onOpenInBlockEditor}
@@ -400,6 +417,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -422,6 +440,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -446,6 +465,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -484,6 +504,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -507,6 +528,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -553,6 +575,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -597,6 +620,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -662,6 +686,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -722,6 +747,7 @@ describe('ActionRow', () => {
         onCancel={noop}
         onMoveToTomorrow={noop}
         onMoveToThisWeek={noop}
+        onDelete={noop}
         onTitleChange={noop}
         onEstimateChange={noop}
         onOpenInBlockEditor={noop}
@@ -747,6 +773,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={onEstimateChange}
           onOpenInBlockEditor={noop}
@@ -861,6 +888,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -888,6 +916,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -913,6 +942,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={onTitleChange}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -944,6 +974,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}
@@ -966,6 +997,7 @@ describe('ActionRow', () => {
           onCancel={noop}
           onMoveToTomorrow={noop}
           onMoveToThisWeek={noop}
+          onDelete={noop}
           onTitleChange={noop}
           onEstimateChange={noop}
           onOpenInBlockEditor={noop}

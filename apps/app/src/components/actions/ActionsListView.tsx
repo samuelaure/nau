@@ -506,6 +506,16 @@ export function ActionsListView({
           }
           onMoveToTomorrow={() => moveToScale(item.blockId, 'day', 1)}
           onMoveToThisWeek={() => moveToScale(item.blockId, 'week', 0)}
+          onDelete={() =>
+            deleteActionItem.mutate(item.blockId, {
+              onError: () =>
+                notify({
+                  tone: 'error',
+                  message: 'No se pudo eliminar.',
+                  action: { label: 'Reintentar', onClick: () => deleteActionItem.mutate(item.blockId) },
+                }),
+            })
+          }
           onTitleChange={(nextTitle) =>
             updateActionItem.mutate(
               { id: item.blockId, body: { text: nextTitle } },
