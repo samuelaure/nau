@@ -114,13 +114,59 @@ export function ActionsListView({
   // Held locally so a drag lands instantly; the next fetch replaces it with
   // the server's own order — same pattern AgendaView.tsx already uses.
   const [order, setOrder] = React.useState<AgendaItem[]>([])
+  // blockIds of rows this view created itself and hasn't finished
+  // reconciling yet — see `pendingLocalRef`'s own comment just below for
+  // why the sync effect needs this at all, not just `handleAddAction`'s
+  // own optimistic `setOrder`.
+  const pendingLocalRef = React.useRef<Set<string>>(new Set())
   // useAgenda already scopes to Actions' own block types server-side
   // (AGENDA_TYPES: 'actions.item'/'action'/'habit' —
   // apps/api/src/agenda/agenda.service.ts; 'appointment' retired per
   // nau#139, now actions.item with properties.isFixed) — no client-side
   // filter needed, and filtering to the literal string 'action' here would
   // have silently dropped habits, which this list should show too.
-  React.useEffect(() => setOrder(data?.items ?? []), [data?.items])
+  //
+  // NOT a bare `setOrder(data?.items ?? [])` — that was a real bug, Samuel
+  // 2026-09-14: "+ Add action" mounted the new row focused and editable,
+  // then it visibly lost focus and reverted to "Sin título" a few hundred
+  // ms later, before the user had typed more than a couple characters.
+  // Root cause, confirmed live (Playwright, instrumented mount/unmount
+  // logging): `useCreateActionItem`'s own `onSuccess` invalidates
+  // `['agenda']` immediately once the block exists — which is BEFORE
+  // `handleAddAction`'s own `upsertPlanning`/`reorder` calls finish, since
+  // those haven't even started yet at that point. The resulting background
+  // refetch's `data.items` lands with no schedule for the brand new block
+  // yet (it hasn't been planned), so a plain "replace order with whatever
+  // the server just said" wiped the still-local, still-being-typed-into
+  // optimistic row out from under the still-mounted, still-focused
+  // textarea — a real unmount, not just a value change, confirmed via a
+  // mount-only-once effect logging in ActionRow. React never blurs a
+  // still-mounted element for its own reasons; the row disappearing out
+  // from under the DOM node was what did it.
+  //
+  // The fix: MERGE incoming server data with whatever's still pending
+  // locally, rather than replacing wholesale. A pending row is kept
+  // exactly as it locally stands (never overwritten by a same-id server
+  // row either — the local optimistic copy is more current for anything
+  // still being typed) until `handleAddAction`'s own reconciliation
+  // clears it from `pendingLocalRef` once the create+plan+reorder chain
+  // actually finishes — at which point the NEXT sync naturally adopts the
+  // server's own copy, same as before this fix for every row that was
+  // never pending in the first place.
+  React.useEffect(() => {
+    const incoming = data?.items ?? []
+    if (pendingLocalRef.current.size === 0) {
+      setOrder(incoming)
+      return
+    }
+    const incomingIds = new Set(incoming.map((i) => i.blockId))
+    setOrder((prev) => {
+      const stillPendingLocalRows = prev.filter(
+        (i) => pendingLocalRef.current.has(i.blockId) && !incomingIds.has(i.blockId),
+      )
+      return [...incoming, ...stillPendingLocalRows]
+    })
+  }, [data?.items])
 
   const [expandedIds, setExpandedIds] = React.useState<Set<string>>(new Set())
   const [openBlockId, setOpenBlockId] = React.useState<string | null>(null)
@@ -515,6 +561,11 @@ export function ActionsListView({
     // (can collide with an unrelated row planned at the same anchor) can
     // serve this purpose alone.
     clientRowIdsRef.current.set(tempId, tempId)
+    // Marks this row as "don't let a server refetch wipe it out" until the
+    // create+plan+reorder chain below actually finishes — see the sync
+    // effect's own comment (above `order`'s declaration) for the bug this
+    // exists to fix.
+    pendingLocalRef.current.add(tempId)
     const now = new Date().toISOString()
     const optimisticItem: AgendaItem = {
       blockId: tempId,
@@ -578,10 +629,45 @@ export function ActionsListView({
       // just did.
       clientRowIdsRef.current.set(created.id, clientRowIdsRef.current.get(tempId)!)
       clientRowIdsRef.current.delete(tempId)
-      setOrder((prev) => prev.map((i) => (i.blockId === tempId ? { ...i, blockId: created.id } : i)))
+      // The id being tracked as "pending" moves with the swap below — the
+      // row is still not fully reconciled (the server's own agenda hasn't
+      // been refetched with this exact planning yet), just under its real
+      // id now instead of the temp one.
+      pendingLocalRef.current.delete(tempId)
+      pendingLocalRef.current.add(created.id)
+      // Real race, confirmed live (Playwright, duplicate-key warning + a
+      // duplicated row in the DOM): the background refetch this same
+      // mutation's own `onSuccess` triggers (useCreateActionItem
+      // invalidates `['agenda']` the moment the block exists, well before
+      // `upsertPlanning`/`reorder` below have even started) can land
+      // BETWEEN that invalidation and this swap — the sync effect above
+      // already adds `created.id` to `order` from the server's own
+      // (title-less, unplanned-yet) copy while this optimistic row is
+      // still sitting under `tempId`. The plain `.map()` this line used to
+      // be then turned the temp row into a SECOND `created.id` row instead
+      // of replacing the first, since nothing here checked whether one
+      // already existed — this keeps the OPTIMISTIC copy's position (the
+      // one carrying whatever the user already typed) and drops any
+      // server-refetched duplicate that raced ahead of it.
+      setOrder((prev) => {
+        const converted = prev.map((i) => (i.blockId === tempId ? { ...i, blockId: created.id } : i))
+        const seen = new Set<string>()
+        return converted.filter((i) => {
+          if (seen.has(i.blockId)) return false
+          seen.add(i.blockId)
+          return true
+        })
+      })
       setAutoFocusBlockId((current) => (current === tempId ? created.id : current))
+      // Safe to let a server refetch adopt this row now — create, plan,
+      // and reorder have all actually landed (each `await` above only
+      // resolves once its own mutation, including its `onSettled`, has
+      // finished), so the very next `['agenda']` refetch's `data.items`
+      // will include this row, fully formed, not a half-created one.
+      pendingLocalRef.current.delete(created.id)
     } catch {
       clientRowIdsRef.current.delete(tempId)
+      pendingLocalRef.current.delete(tempId)
       setOrder(previousOrder)
       setAutoFocusBlockId((current) => (current === tempId ? null : current))
       notify({ tone: 'error', message: 'No se pudo crear la acción.' })

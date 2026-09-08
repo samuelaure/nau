@@ -846,4 +846,135 @@ describe('ActionRow', () => {
       expect(onEstimateChange).toHaveBeenCalledWith(null)
     })
   })
+
+  describe('"Sin título" is a placeholder, not real content to delete — Samuel, 2026-09-14', () => {
+    it('a real "Sin título" server value renders as faded placeholder text, not selectable content', () => {
+      const { container } = render(
+        <ActionRow
+          item={makeItem({ title: 'Sin título' })}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onEstimateChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+      // EditableText's own display state renders `draft || placeholder`
+      // with an `italic text-gray-400` class specifically for the
+      // placeholder case — confirms this reads as empty, not as real text.
+      const display = container.querySelector('[title="Editar el título"]')
+      expect(display).toHaveTextContent('Sin título')
+      expect(display).toHaveClass('italic')
+    })
+
+    it('clicking into a "Sin título" item opens an EMPTY editable field — nothing to select and delete first', () => {
+      render(
+        <ActionRow
+          item={makeItem({ title: 'Sin título' })}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onEstimateChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+      fireEvent.click(screen.getByText('Sin título'))
+      const field = screen.getByRole('textbox')
+      expect(field).toHaveValue('')
+    })
+
+    it('typing a real title from a "Sin título" item and blurring commits only the new text', () => {
+      const onTitleChange = jest.fn()
+      render(
+        <ActionRow
+          item={makeItem({ title: 'Sin título' })}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={onTitleChange}
+          onEstimateChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+      fireEvent.click(screen.getByText('Sin título'))
+      const field = screen.getByRole('textbox')
+      fireEvent.change(field, { target: { value: 'Comprar leche' } })
+      fireEvent.keyDown(field, { key: 'Enter' })
+      expect(onTitleChange).toHaveBeenCalledWith('Comprar leche')
+    })
+
+    it('a real title that happens to equal "Sin título" — the one unresolvable case — still renders faded, matching what the backend itself cannot distinguish', () => {
+      // Documents the known, accepted edge case from this component's own
+      // comment: the backend's empty-sentinel and a deliberately-chosen
+      // real title are the same string, so this component can't tell them
+      // apart either. Not a regression — the ambiguity already existed at
+      // the source.
+      const { container } = render(
+        <ActionRow
+          item={makeItem({ title: 'Sin título' })}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onEstimateChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+      expect(container.querySelector('[title="Editar el título"]')).toHaveClass('italic')
+    })
+
+    it('a normal, non-"Sin título" title renders as real content — unaffected by this change', () => {
+      const { container } = render(
+        <ActionRow
+          item={makeItem({ title: 'Comprar leche' })}
+          viewScale="day"
+          hasChildren={false}
+          childCount={0}
+          childrenExpanded={false}
+          onToggleChildrenExpanded={noop}
+          onToggleComplete={noop}
+          onCancel={noop}
+          onMoveToTomorrow={noop}
+          onMoveToThisWeek={noop}
+          onTitleChange={noop}
+          onEstimateChange={noop}
+          onOpenInBlockEditor={noop}
+        />,
+        { wrapper },
+      )
+      const display = container.querySelector('[title="Editar el título"]')
+      expect(display).toHaveTextContent('Comprar leche')
+      expect(display).not.toHaveClass('italic')
+    })
+  })
 })

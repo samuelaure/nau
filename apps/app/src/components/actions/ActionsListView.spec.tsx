@@ -449,6 +449,51 @@ describe('ActionsListView', () => {
     expect(textareas.length).toBeGreaterThan(0)
   })
 
+  it('a background agenda refetch landing MID-CREATE does not wipe or duplicate the optimistic row — Samuel, 2026-09-14', async () => {
+    // The real bug: useCreateActionItem's own onSuccess invalidates
+    // ['agenda'] the instant the block exists, which is BEFORE
+    // handleAddAction's own upsertPlanning/reorder calls even start. A
+    // background refetch can land in that exact window — this test holds
+    // the create promise open, delivers a refetch with the new (title-less,
+    // unplanned) row already in it, THEN resolves create, mirroring the
+    // real ordering measured live (Playwright, mount/unmount instrumented).
+    let resolveCreate!: (value: { id: string }) => void
+    createActionItemMutateAsync.mockReturnValue(new Promise((resolve) => { resolveCreate = resolve }))
+    useAgendaMock.mockReturnValue({ data: makeAgenda([]), isLoading: false, isError: false })
+
+    const { rerender } = render(<ActionsListView anchor={new Date('2026-01-01')} />)
+    fireEvent.click(screen.getByText('Add action'))
+    await act(async () => {})
+
+    // The user starts typing into the still-optimistic row before the
+    // network round-trip resolves at all.
+    const textareaBefore = document.querySelector('textarea')!
+    fireEvent.change(textareaBefore, { target: { value: 'Comprar leche' } })
+
+    // The background refetch lands NOW — mid-flight, create not yet
+    // resolved — carrying the real id but no text (the server doesn't
+    // know what was typed locally) and no plan yet.
+    useAgendaMock.mockReturnValue({
+      data: makeAgenda([makeAgendaItem({ blockId: 'new-action', title: '', occurrenceAt: '2026-01-01T00:00:01.000Z' })]),
+      isLoading: false,
+      isError: false,
+    })
+    rerender(<ActionsListView anchor={new Date('2026-01-01')} />)
+
+    // Exactly one row still — not zero (wiped out), not two (duplicated).
+    expect(document.querySelectorAll('textarea').length).toBe(1)
+    // What the user already typed is still there, untouched by the refetch.
+    expect(document.querySelector('textarea')).toHaveValue('Comprar leche')
+
+    // Now the create call itself resolves.
+    await act(async () => {
+      resolveCreate({ id: 'new-action' })
+    })
+
+    expect(document.querySelectorAll('textarea').length).toBe(1)
+    expect(document.querySelector('textarea')).toHaveValue('Comprar leche')
+  })
+
   // The row used to show a literal "+" character next to the Plus icon —
   // a doubled plus sign. The icon alone carries that meaning.
   it('does not render a literal "+" character next to the Plus icon', () => {

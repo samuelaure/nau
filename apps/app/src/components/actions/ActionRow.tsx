@@ -236,6 +236,24 @@ export function ActionRow({
   // this badge.
   const occurrenceBadge = item.occurrenceCount > 1 ? item.occurrenceCount : null
 
+  // "Sin título" isn't a placeholder — it's the real, literal `title`
+  // AgendaService writes server-side for any block with no text at all
+  // (agenda.service.ts's own `toItem`: `props.text || props.name || 'Sin
+  // título'`). Passed straight through to EditableText's `value` before
+  // this, it read as real content the user had to select-all-and-delete
+  // before typing a real title — Samuel, 2026-09-14: "el 'Sin título' no
+  // es un simple placeholder, es literalmente texto que hay que eliminar
+  // para colocar el otro." Treated as empty here instead, with the same
+  // string handed to `placeholder` — EditableText already renders
+  // `draft || placeholder` in its own display state, so an empty `value`
+  // shows exactly this text, faded, same as a genuinely-empty title
+  // always has, and typing starts a real title with nothing to clear
+  // first. The one real ambiguity this can't resolve — a title someone
+  // deliberately set to the literal words "Sin título" — is already
+  // indistinguishable at the source (the backend uses this exact string
+  // as its own empty-sentinel), not a new gap this introduces.
+  const isUntitled = item.title === 'Sin título'
+
   // "arrastrada ×N" badge's own date — same computation AgendaRow.tsx uses,
   // ported alongside overdueTint.
   const carriedOn = item.carriedFrom
@@ -430,7 +448,8 @@ export function ActionRow({
       {/* [title] — click to edit in-place; the rest of the row's double-click-to-open never fires from here (EditableText owns its own click). */}
       <div className="min-w-0 flex-1" onDoubleClick={(e) => e.stopPropagation()}>
         <EditableText
-          value={item.title}
+          value={isUntitled ? '' : item.title}
+          placeholder="Sin título"
           onSave={onTitleChange}
           singleLine
           label="el título"
