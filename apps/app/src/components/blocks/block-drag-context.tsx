@@ -25,10 +25,27 @@ export interface RegisteredPeriod {
   readonly setItems: (updater: (prev: BlockListItem[]) => BlockListItem[]) => void
   /** Every blockId nested under `blockId` in this period's own tree, at any depth — the cycle guard a drag onto a DIFFERENT period must still respect. */
   readonly descendantsOf: (blockId: string) => ReadonlySet<string>
-  /** Persists a same-period reorder. */
+  /** Persists a same-period reorder — writes sortOrder only, never parentId. Callers must scope `blockIds` to one sibling level (root, or one parent's direct children); passing a flat mix of levels would overwrite sortOrder across levels that have nothing to do with each other. */
   readonly reorderWithin: (blockIds: string[]) => void
-  /** Persists a same-period nest (`parentId` change). */
+  /** Persists a same-period nest (`parentId` change to `targetBlockId` itself — the dragged item becomes ITS child). */
   readonly nestWithin: (draggedBlockId: string, targetBlockId: string) => void
+  /**
+   * Persists a same-period re-parent to a SIBLING level — `parentId`
+   * changes to `newParentId` (`null` for the root level), NOT to
+   * `draggedBlockId` becoming a child of anything specific. Samuel,
+   * 2026-09-17: "no estoy pudiendo arrastrar una sub-action fuera de su
+   * parent entre dos items del nivel de su padre" — real bug,
+   * `reorderOrNestWithin`'s above/below branch (BlockPeriodStream.tsx) used
+   * to call `reorderWithin` alone even when the dragged item's own level
+   * differed from the drop target's, which only ever rewrites sortOrder —
+   * `parentId` never moved, so the drop looked like it worked (the row
+   * visually relocated) until the next refetch put it right back under its
+   * original parent. Distinct from `nestWithin`: dropping ABOVE/BELOW a
+   * root item means "become a root sibling of this", not "become this
+   * item's own child" — an entirely different parentId value, and one that
+   * can legitimately be `null`.
+   */
+  readonly reparentWithin: (draggedBlockId: string, newParentId: string | null) => void
   /** Expands this period's own tree node so a freshly-nested child is visible. */
   readonly expand: (blockId: string) => void
 }

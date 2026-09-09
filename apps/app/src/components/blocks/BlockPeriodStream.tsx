@@ -278,26 +278,71 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     targetBlockId: string,
     band: 'above' | 'below' | 'on',
   ) => {
+    const dragged = period.items.find((i) => i.blockId === draggedBlockId)
+    const targetRow = period.items.find((i) => i.blockId === targetBlockId)
+    if (!dragged || !targetRow) return
+
     if (band === 'on') {
-      const dragged = period.items.find((i) => i.blockId === draggedBlockId)
-      if (targetBlockId === draggedBlockId || dragged?.parentId === targetBlockId) return
+      if (targetBlockId === draggedBlockId || dragged.parentId === targetBlockId) return
       period.nestWithin(draggedBlockId, targetBlockId)
       return
     }
 
-    const ids = period.items.map((i) => `${i.blockId}@${i.occurrenceAt}`)
-    const rowId = period.items.find((i) => i.blockId === draggedBlockId)
-    const targetRowId = period.items.find((i) => i.blockId === targetBlockId)
-    if (!rowId || !targetRowId) return
-    const from = ids.indexOf(`${rowId.blockId}@${rowId.occurrenceAt}`)
-    const to = ids.indexOf(`${targetRowId.blockId}@${targetRowId.occurrenceAt}`)
-    if (from < 0 || to < 0) return
+    // Real bug, Samuel 2026-09-17: "no estoy pudiendo arrastrar una
+    // sub-action fuera de su parent entre dos items del nivel de su
+    // padre." Dropping above/below a row at a DIFFERENT tree level than
+    // the dragged item used to only ever reorder — parentId never moved,
+    // so the drop looked like it worked until the next refetch put the
+    // row right back under its original parent. `reparentWithin`
+    // (block-drag-context.tsx's own comment has the full contract) is the
+    // write this case was missing — a same-level drop (the common case)
+    // never reaches this call, since the guard below only fires when the
+    // levels actually differ.
+    const changesLevel = targetRow.parentId !== dragged.parentId
+    if (changesLevel) {
+      period.reparentWithin(draggedBlockId, targetRow.parentId)
+    }
 
-    const next = [...period.items]
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved!)
-    period.setItems(() => next)
-    period.reorderWithin(Array.from(new Set(next.map((i) => i.blockId))))
+    // The new sibling order at the TARGET's own level — built once, then
+    // used both for the optimistic local state and for the server write,
+    // so the two can never drift into two different orderings of the same
+    // gesture. Never the period's full flat `items` (every level mixed
+    // together): passing a cross-level array to `reorderWithin` (which
+    // writes bare `sortOrder`, agenda.service.ts's own `reorder`) would
+    // silently corrupt sortOrder for every level touched, not just the one
+    // actually dropped into.
+    const siblings = period.items.filter((i) => i.blockId !== draggedBlockId && i.parentId === targetRow.parentId)
+    const targetIndex = siblings.findIndex((i) => i.blockId === targetBlockId)
+    const insertAt = targetIndex + (band === 'below' ? 1 : 0)
+    const reorderedSiblings = [...siblings]
+    reorderedSiblings.splice(insertAt, 0, changesLevel ? { ...dragged, parentId: targetRow.parentId } : dragged)
+
+    period.setItems((prev) => {
+      // Every OTHER level's own relative position in the flat array is
+      // untouched — walks `prev` once, dropping the dragged row wherever
+      // it was and replacing the FIRST sibling of the target's own level
+      // with the whole reordered group (every later sibling of that same
+      // level is then skipped, since it's already been emitted as part of
+      // the group) — this is what keeps the group from visually jumping
+      // to a different position in the flat list than where it already
+      // was.
+      const out: BlockListItem[] = []
+      let groupInserted = false
+      for (const item of prev) {
+        if (item.blockId === draggedBlockId) continue
+        if (item.parentId === targetRow.parentId) {
+          if (!groupInserted) {
+            out.push(...reorderedSiblings)
+            groupInserted = true
+          }
+          continue
+        }
+        out.push(item)
+      }
+      if (!groupInserted) out.push(...reorderedSiblings)
+      return out
+    })
+    period.reorderWithin(reorderedSiblings.map((i) => i.blockId))
   }
 
   /**

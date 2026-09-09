@@ -393,6 +393,72 @@ describe('BlockPeriodStream', () => {
     })
   })
 
+  describe('dropping above/below a row at a DIFFERENT tree level re-parents, not just reorders — Samuel, 2026-09-17', () => {
+    // "no estoy pudiendo arrastrar una sub-action fuera de su parent entre
+    // dos items del nivel de su padre" — real bug: this drop used to only
+    // ever call reorder (rewriting sortOrder), never update({parentId}),
+    // so a child dragged out among its parent's own root siblings visually
+    // relocated but silently snapped back under its original parent on the
+    // next refetch.
+    beforeEach(() => {
+      agendaByDay.set('2026-06-15', [
+        makeBlockItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'child', title: 'Child', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeBlockItem({ blockId: 'root-sibling', title: 'Root sibling', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
+      ])
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rowId = this.getAttribute?.('data-action-row-id')
+        const tops: Record<string, number> = {
+          'parent@2026-06-15T00:00:00.000Z': 40,
+          'child@2026-06-15T00:00:01.000Z': 80,
+          'root-sibling@2026-06-15T00:00:02.000Z': 120,
+        }
+        return rect(rowId && rowId in tops ? tops[rowId]! : 0)
+      })
+    })
+    afterEach(() => jest.restoreAllMocks())
+
+    const drag = (activeId: string, overId: string, draggedTop: number, overRect = rect(120)) => {
+      act(() => capturedHandlers!.onDragStart({ active: { id: activeId } }))
+      const event = {
+        active: { id: activeId, rect: { current: { translated: rect(draggedTop) } } },
+        over: { id: overId, rect: overRect },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+    }
+
+    it('dragging a child above a ROOT sibling of its own parent re-parents it to root (parentId: null)', () => {
+      render(<BlockPeriodStream adapter={adapter} />)
+      // Expand 'parent' so 'child' is a real, registered row to drag.
+      fireEvent.click(screen.getAllByLabelText('Expandir sub-elementos', { selector: ':not([disabled])' })[0]!)
+      // root-sibling spans 120..160; top-edge band (~top 25%) is 'above'.
+      drag('child@2026-06-15T00:00:01.000Z', 'root-sibling@2026-06-15T00:00:02.000Z', 95)
+      expect(update).toHaveBeenCalledWith({ id: 'child', body: { parentId: null } })
+    })
+
+    it('also reorders the target sibling group, not the whole flat period', () => {
+      render(<BlockPeriodStream adapter={adapter} />)
+      fireEvent.click(screen.getAllByLabelText('Expandir sub-elementos', { selector: ':not([disabled])' })[0]!)
+      drag('child@2026-06-15T00:00:01.000Z', 'root-sibling@2026-06-15T00:00:02.000Z', 95)
+      // Root level only: 'parent' and 'root-sibling' — 'child' is never a
+      // root sibling of itself, and passing it (or excluding the other two
+      // root items) would be the exact cross-level sortOrder corruption
+      // this fix exists to prevent.
+      expect(reorder).toHaveBeenCalledWith(
+        expect.objectContaining({ blockIds: ['parent', 'child', 'root-sibling'] }),
+      )
+    })
+
+    it('a same-level drop (the common case) still never calls update({parentId}) — only genuinely cross-level drops do', () => {
+      render(<BlockPeriodStream adapter={adapter} />)
+      // 'parent' and 'root-sibling' are both already root-level.
+      drag('parent@2026-06-15T00:00:00.000Z', 'root-sibling@2026-06-15T00:00:02.000Z', 135)
+      expect(update).not.toHaveBeenCalled()
+      expect(reorder).toHaveBeenCalled()
+    })
+  })
+
   describe('completed/pending: same-period reorder never crosses the line', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [

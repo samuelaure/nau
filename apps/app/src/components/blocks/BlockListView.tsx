@@ -271,6 +271,28 @@ export function BlockListView({
     setExpandedIds((prev) => new Set(prev).add(targetBlockId))
   }, [])
 
+  // Same write as nestWithin (`update({parentId})`), different meaning:
+  // this moves the dragged item to the SAME level as some other item
+  // (`newParentId` is that item's own parent, `null` for root), not into
+  // that item. See block-drag-context.tsx's own comment on
+  // `reparentWithin` for the bug this exists to fix — dropping above/below
+  // a row at a different tree level used to silently only reorder,
+  // leaving `parentId` untouched.
+  const reparentWithin = React.useCallback((draggedBlockId: string, newParentId: string | null) => {
+    adapterRef.current
+      .update({ id: draggedBlockId, body: { parentId: newParentId } })
+      .catch(() =>
+        notify({
+          tone: 'error',
+          message: 'No se pudo mover al otro nivel.',
+          action: {
+            label: 'Reintentar',
+            onClick: () => void adapterRef.current.update({ id: draggedBlockId, body: { parentId: newParentId } }),
+          },
+        }),
+      )
+  }, [])
+
   const expand = React.useCallback((blockId: string) => {
     setExpandedIds((prev) => new Set(prev).add(blockId))
   }, [])
@@ -286,12 +308,13 @@ export function BlockListView({
       descendantsOf,
       reorderWithin,
       nestWithin,
+      reparentWithin,
       expand,
     }
     drag.registerPeriod(registered)
     return () => drag.unregisterPeriod(periodKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periodKey, scale, anchor, order, descendantsOf, reorderWithin, nestWithin, expand])
+  }, [periodKey, scale, anchor, order, descendantsOf, reorderWithin, nestWithin, reparentWithin, expand])
 
   const renderRow = (item: BlockListItem, level: number): React.ReactNode => {
     const children = childrenOf(item.blockId)
