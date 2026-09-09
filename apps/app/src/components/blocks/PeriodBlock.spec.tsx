@@ -5,13 +5,14 @@ import { usePeriodAt } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { BlockDragProvider, type BlockDragApi } from './block-drag-context'
 import type { BlockAdapter } from './block-adapter'
+import type { BlockListItem } from './block-list-item'
 
 // BlockListView is mocked below, so it never actually calls the adapter
 // itself — but PeriodBlock now does, directly (its own `isEmpty` check,
 // 2026-09-17), so `usePeriod` here IS exercised and needs to be a real
 // jest.fn() rather than a fixed stub, so individual tests can control what
 // it returns.
-const usePeriod = jest.fn(() => ({ items: [] as unknown[], isLoading: false, isError: false }))
+const usePeriod = jest.fn(() => ({ items: [] as BlockListItem[], isLoading: false, isError: false }))
 const dummyAdapter: BlockAdapter = {
   usePeriod,
   setCompletion: async () => {},
