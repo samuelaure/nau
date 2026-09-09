@@ -11,6 +11,7 @@ import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
 import { ActionsPeriodStream } from '@/components/actions/ActionsPeriodStream'
 import { ActionsPeriodControls } from '@/components/actions/ActionsPeriodControls'
+import { ReferencesPeriodStream } from '@/components/references/ReferencesPeriodStream'
 import { ContentTopBar, type ContentTabDef } from '@/core/shell/content-topbar'
 import { Breadcrumb } from '@/core/shell/breadcrumb'
 
@@ -120,7 +121,12 @@ export default function HomePage() {
         tabControls={
           activeTab === 'bandeja' ? (
             <BandejaControls />
-          ) : activeTab === 'acciones' ? (
+          ) : activeTab === 'acciones' || activeTab === 'references' ? (
+            // Same stream-wide scale/sub-periods/completed controls for
+            // both tabs — Samuel asked for these applying to every visible
+            // period regardless of which domain hydrates it (2026-09-11),
+            // per BlockListView.tsx's own comment on why one shared store
+            // is the right default until a real need says otherwise.
             <ActionsPeriodControls />
           ) : undefined
         }
@@ -129,15 +135,32 @@ export default function HomePage() {
 
       <div className="px-4 py-6 md:px-8">
         {activeTab === 'acciones' ? (
-          // ActionRow/ActionsListView, built 2026-09-04 per the layout spec
-          // in tmp/flows/IMPLEMENTATION-PLAN.md §4; ActionsPeriodStream/
-          // PeriodBlock (2026-09-06) is the jerárquico-expandible period-view
-          // container around it — one collapsible PeriodBlock per visible
-          // day/week/etc., each holding one ActionsListView.
+          // BlockRow/BlockListView (generalized 2026-09-16 from Actions' own
+          // ActionRow/ActionsListView, built 2026-09-04 — see
+          // tmp/flows/planning-scheduling-modal.md's "BlockListView"
+          // section); ActionsPeriodStream/PeriodBlock (2026-09-06,
+          // generalized to blocks/PeriodBlock same day as BlockListView) is
+          // the jerárquico-expandible period-view container around it — one
+          // collapsible PeriodBlock per visible day/week/etc., each holding
+          // one ActionsListView, hydrated by Actions' own adapter.
           <ActionsPeriodStream />
+        ) : activeTab === 'references' ? (
+          // Same BlockListView/PeriodBlock/BlockPeriodStream machinery,
+          // hydrated by References' own adapter (useReferencesAdapter) —
+          // "más sencillo, obviamente" per Samuel's own framing: no manual
+          // "+ Add" affordance (a note needs real content, unlike an empty
+          // action; see useReferencesAdapter's own comment on `create`).
+          // First mount of this tab — verify live that "Revisar referencias
+          // pendientes"/"Revisar reference X" (the aggregate + an elevated
+          // note, both real actions.item rows once they exist) show up on
+          // the Acciones tab automatically, per Samuel's own explicit ask
+          // that they should — nothing filters them out of useActionsAdapter,
+          // but this was a hypothesis until verified in the browser, not a
+          // confirmed fact.
+          <ReferencesPeriodStream />
         ) : activeTab !== 'bandeja' ? (
-          // Overview/Journal/References/Ideas are intentionally empty for
-          // now. JournalView/SearchView/ProjectsView still exist, just not
+          // Overview/Journal/Ideas are intentionally empty for now.
+          // JournalView/SearchView/ProjectsView still exist, just not
           // mounted onto any tab yet.
           <div className="mx-auto max-w-6xl py-16 text-center text-sm text-gray-400 dark:text-gray-500">
             Próximamente.
