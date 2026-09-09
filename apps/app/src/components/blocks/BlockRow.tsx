@@ -317,72 +317,87 @@ export function BlockRow({
       {dropIndicator === 'below' && (
         <div className="absolute -bottom-px left-2 right-2 h-0.5 rounded-full bg-emerald-500" />
       )}
-      {/* [DnD 6 points] — visible only on hover, per spec. */}
-      <button
-        {...attributes}
-        {...listeners}
-        aria-label="Reordenar"
-        className="shrink-0 cursor-grab touch-none text-transparent transition-colors hover:text-gray-500 active:cursor-grabbing group-hover:text-gray-300 dark:group-hover:text-gray-600 dark:hover:text-gray-400"
-      >
-        <GripVertical className="h-4 w-4" />
-      </button>
+      {/* Left icon cluster (drag, play, sub-item toggle, checkmark) — its
+          own `gap-1`, tighter than the row's own `gap-2` between this
+          cluster and the title. Samuel, 2026-09-17: "antes de agregar el
+          play, había espacio vacío. Al agregarse, se mantuvo algo de ese
+          espacio. Quiero igualar el espacio entre los íconos... con tantas
+          funciones se va ocupando mucho espacio." Before this wrapper, all
+          four controls were direct flex children of the row root sharing
+          its own `gap-2`, so adding Play widened the whole cluster by a
+          full 8px gap on top of the icon itself — this wrapper is what lets
+          the cluster's own internal spacing shrink independently of the
+          (unchanged) gap toward the title. `BlockListView`'s own "+ Add"
+          placeholder mirrors this exact wrapper (gap included) so the two
+          stay pixel-aligned — keep them in sync if this changes again. */}
+      <div className="flex shrink-0 items-center gap-1">
+        {/* [DnD 6 points] — visible only on hover, per spec. */}
+        <button
+          {...attributes}
+          {...listeners}
+          aria-label="Reordenar"
+          className="shrink-0 cursor-grab touch-none text-transparent transition-colors hover:text-gray-500 active:cursor-grabbing group-hover:text-gray-300 dark:group-hover:text-gray-600 dark:hover:text-gray-400"
+        >
+          <GripVertical className="h-4 w-4" />
+        </button>
 
-      {/*
-        [Play icon] — placeholder, no behaviour yet. Samuel, 2026-09-14:
-        "agregar un ícono de 'Play' on-hover entre los 6 puntos del
-        drag-n-drop y el toggle sub-items icon... por ahora no tiene uso,
-        pero lo dejarás con la nota y referencia al issue" — for a future
-        "selección y medición de tiempo invertido en la acción" (active
-        time-tracking, start/stop across sessions, per nau#163's own
-        design). `disabled`, not a stubbed onClick: a clickable button
-        that silently does nothing is worse than one that visibly can't be
-        clicked yet.
-      */}
-      <button
-        disabled
-        title="Medir tiempo invertido — próximamente (nau#163)"
-        aria-label="Medir tiempo invertido — próximamente"
-        className="shrink-0 cursor-not-allowed text-transparent transition-colors group-hover:text-gray-300 dark:group-hover:text-gray-600"
-      >
-        <Play className="h-4 w-4" />
-      </button>
+        {/*
+          [Play icon] — placeholder, no behaviour yet. Samuel, 2026-09-14:
+          "agregar un ícono de 'Play' on-hover entre los 6 puntos del
+          drag-n-drop y el toggle sub-items icon... por ahora no tiene uso,
+          pero lo dejarás con la nota y referencia al issue" — for a future
+          "selección y medición de tiempo invertido en la acción" (active
+          time-tracking, start/stop across sessions, per nau#163's own
+          design). `disabled`, not a stubbed onClick: a clickable button
+          that silently does nothing is worse than one that visibly can't be
+          clicked yet.
+        */}
+        <button
+          disabled
+          title="Medir tiempo invertido — próximamente (nau#163)"
+          aria-label="Medir tiempo invertido — próximamente"
+          className="shrink-0 cursor-not-allowed text-transparent transition-colors group-hover:text-gray-300 dark:group-hover:text-gray-600"
+        >
+          <Play className="h-4 w-4" />
+        </button>
 
-      {/* [sub-item toggle icon] — before the checkmark, per spec. Always reserves its width (even with no children) so rows align in a column regardless of which rows have sub-items. */}
-      <button
-        onClick={(e) => {
-          e.stopPropagation()
-          onToggleChildrenExpanded()
-        }}
-        disabled={!hasChildren}
-        aria-label={childrenExpanded ? 'Colapsar sub-elementos' : 'Expandir sub-elementos'}
-        className={cn(
-          'shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700',
-          !hasChildren && 'invisible',
-        )}
-      >
-        {childrenExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-      </button>
+        {/* [sub-item toggle icon] — before the checkmark, per spec. Always reserves its width (even with no children) so rows align in a column regardless of which rows have sub-items. */}
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleChildrenExpanded()
+          }}
+          disabled={!hasChildren}
+          aria-label={childrenExpanded ? 'Colapsar sub-elementos' : 'Expandir sub-elementos'}
+          className={cn(
+            'shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700',
+            !hasChildren && 'invisible',
+          )}
+        >
+          {childrenExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        </button>
 
-      {/* [checkmark] — click toggles complete. Right-click anywhere on the row (not just here) opens Cancelar/Mover a mañana/Mover a esta semana/Eliminar — see the row root's own onContextMenu. Rendered as a <button>, not <input type="checkbox">, only because a plain <input> can't take the icon-swap styling (square/circle, filled-when-done) this row already had before right-click existed. */}
-      <button
-        onClick={handleCheckboxClick}
-        role="checkbox"
-        aria-checked={item.done}
-        aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
-        className={cn(
-          'flex h-4 w-4 shrink-0 items-center justify-center border transition-colors',
-          // A square completes, a circle is performed — see
-          // `doneStyleFor`'s own comment (block-list-item.ts) for why this
-          // is the same rule for a recurring Reference as for a habit, not
-          // a new one invented for this generalization.
-          doneStyle === 'circle' ? 'rounded-full' : 'rounded-[3px]',
-          item.done
-            ? 'border-emerald-600 bg-emerald-600 text-white'
-            : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
-        )}
-      >
-        {item.done && <Check className="h-3 w-3" />}
-      </button>
+        {/* [checkmark] — click toggles complete. Right-click anywhere on the row (not just here) opens Cancelar/Mover a mañana/Mover a esta semana/Eliminar — see the row root's own onContextMenu. Rendered as a <button>, not <input type="checkbox">, only because a plain <input> can't take the icon-swap styling (square/circle, filled-when-done) this row already had before right-click existed. */}
+        <button
+          onClick={handleCheckboxClick}
+          role="checkbox"
+          aria-checked={item.done}
+          aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
+          className={cn(
+            'flex h-4 w-4 shrink-0 items-center justify-center border transition-colors',
+            // A square completes, a circle is performed — see
+            // `doneStyleFor`'s own comment (block-list-item.ts) for why this
+            // is the same rule for a recurring Reference as for a habit, not
+            // a new one invented for this generalization.
+            doneStyle === 'circle' ? 'rounded-full' : 'rounded-[3px]',
+            item.done
+              ? 'border-emerald-600 bg-emerald-600 text-white'
+              : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
+          )}
+        >
+          {item.done && <Check className="h-3 w-3" />}
+        </button>
+      </div>
 
       {/* [title] — click to edit in-place; the rest of the row's double-click-to-open never fires from here (EditableText owns its own click). */}
       <div className="min-w-0 flex-1" onDoubleClick={(e) => e.stopPropagation()}>

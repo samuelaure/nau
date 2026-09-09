@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Plus, GripVertical, ChevronRight } from 'lucide-react'
+import { Plus, GripVertical, Play, ChevronRight } from 'lucide-react'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
 import { toKey, type Granularity } from '@/actions/periods'
@@ -464,18 +464,24 @@ export function BlockListView({
 
       {/* The whole "+ Add" (icon and text together) must start exactly
           where a row's own title starts — mirrors BlockRow's full left
-          cluster (drag handle + sub-item toggle + checkmark, same wrapper
-          elements) as one invisible block *before* the Plus icon. Hidden
-          entirely when the adapter declares no `addLabel` (e.g. a list
-          that's entirely system-generated rows) — see block-adapter.ts's
-          own comment on `addLabel`/`create`. */}
+          cluster (drag handle + play + sub-item toggle + checkmark, same
+          wrapper element and gap-1) as one invisible block *before* the
+          Plus icon. Kept in sync with BlockRow's own left cluster by hand —
+          Samuel, 2026-09-17, flagged this drifting out of sync once before
+          (the Play icon's own placeholder was missing here after it was
+          added to BlockRow) — if that cluster's own icons or gap change
+          again, this placeholder needs the same edit. Hidden entirely when
+          the adapter declares no `addLabel` (e.g. a list that's entirely
+          system-generated rows) — see block-adapter.ts's own comment on
+          `addLabel`/`create`. */}
       {adapter.addLabel && (
         <button
           onClick={() => void handleAdd()}
           className="group mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:hover:bg-gray-800/60 dark:hover:text-gray-300"
         >
-          <span className="invisible flex shrink-0 items-center gap-2" aria-hidden>
+          <span className="invisible flex shrink-0 items-center gap-1" aria-hidden>
             <GripVertical className="h-4 w-4" />
+            <Play className="h-4 w-4" />
             <span className="rounded p-0.5">
               <ChevronRight className="h-3.5 w-3.5" />
             </span>
