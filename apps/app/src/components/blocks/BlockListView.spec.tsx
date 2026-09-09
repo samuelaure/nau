@@ -421,6 +421,61 @@ describe('BlockListView', () => {
     expect(document.querySelector('textarea')).toHaveValue('Comprar leche')
   })
 
+  it('a refetch landing AFTER create resolves but BEFORE upsertPlanning/reorder finish does not show a second, unplanned copy of the row — Samuel, 2026-09-17', async () => {
+    // The real bug: "se crea un BlockRow con el title seleccionado para
+    // escribir directamente, luego se crea un segundo, luego se funcionan
+    // en uno" — distinct window from the MID-CREATE test above (that one
+    // covers a refetch racing the CREATE call itself; this one covers a
+    // refetch racing the UPSERT-PLANNING/REORDER calls that follow it).
+    // Root cause, confirmed by reading the code: `create`'s own onSuccess
+    // invalidates the period query the instant the block exists — before
+    // `handleAdd` used to reach ANY reconciliation, which only ran after
+    // upsertPlanning AND reorder also resolved. A refetch in that window
+    // carried the real id with sortOrder defaulted to 0 (unplanned), so it
+    // rendered FIRST in the list — a second, separate row from the still-
+    // optimistic one under tempId — until reorder finally resolved and
+    // merged them. The fix reconciles tempId -> created.id the INSTANT
+    // create resolves, before the two awaits that used to gate it.
+    let resolveUpsertPlanning!: () => void
+    upsertPlanning.mockReturnValue(new Promise<void>((resolve) => { resolveUpsertPlanning = resolve }))
+    usePeriodReturn = { items: [], isLoading: false, isError: false }
+
+    const { rerender } = render(<BlockListView anchor={new Date('2026-01-01')} adapter={adapter} />)
+    fireEvent.click(screen.getByText('Add action'))
+    // Let the (already-resolved, per this file's own default mock) create
+    // call's .then chain run — this is the moment createdId becomes known
+    // and the reconciliation this fix moved earlier now fires.
+    await act(async () => {})
+
+    // The refetch lands NOW — create has resolved (create.mock's default
+    // is an immediately-resolved promise), but upsertPlanning is still
+    // pending. It carries the real id, unplanned (sortOrder defaults to 0
+    // server-side, modeled here as simply "first in the list").
+    usePeriodReturn = {
+      items: [makeItem({ blockId: 'new-action', title: '', occurrenceAt: '2026-01-01T00:00:01.000Z' })],
+      isLoading: false,
+      isError: false,
+    }
+    rerender(<BlockListView anchor={new Date('2026-01-01')} adapter={adapter} />)
+
+    // Exactly one row — not two. Before the fix, the sync effect's own
+    // "still pending" guard didn't yet know about `created.id` at this
+    // point (only `tempId` was registered pending), so this refetch's
+    // unplanned copy rendered ALONGSIDE the still-optimistic tempId row.
+    // Counted via `data-action-row-id`, not `textarea` — the refetched
+    // copy has no `autoFocusTitle`, so it renders as a plain read-only
+    // <div> (EditableText's own display state), not a <textarea>; a
+    // `textarea`-only count would have silently missed exactly the
+    // duplicate row this test exists to catch, which is what let an
+    // earlier draft of this test pass against the unfixed code.
+    expect(document.querySelectorAll('[data-action-row-id]').length).toBe(1)
+
+    await act(async () => {
+      resolveUpsertPlanning()
+    })
+    expect(document.querySelectorAll('[data-action-row-id]').length).toBe(1)
+  })
+
   // The row used to show a literal "+" character next to the Plus icon —
   // a doubled plus sign. The icon alone carries that meaning.
   it('does not render a literal "+" character next to the Plus icon', () => {

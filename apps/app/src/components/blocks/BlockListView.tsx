@@ -447,13 +447,37 @@ export function BlockListView({
     setOrder((prev) => [...prev, optimisticItem])
     setAutoFocusBlockId(tempId)
 
+    // Set once `created.id` is known — lets the catch block below tell
+    // apart "the create call itself never landed" (tempId is still all
+    // that ever existed, previousOrder is the correct full rollback) from
+    // "it landed, but planning/reordering it failed afterward" (the block
+    // is real; rolling all the way back to previousOrder would silently
+    // drop a row that genuinely exists server-side, and telling the person
+    // "no se pudo crear" would be a straight lie about what happened).
+    let createdId: string | null = null
+
     try {
       const created = await adapter.create({ text: '', workspaceId: activeWorkspaceId ?? undefined })
-      await adapter.upsertPlanning({ blockId: created.id, scale, anchor: `${dateKey}T00:00:00`, recurrence: null })
-      await adapter.reorder({
-        blockIds: [...roots.map((r) => r.blockId), created.id],
-        workspaceId: activeWorkspaceId ?? undefined,
-      })
+      createdId = created.id
+
+      // Real bug, Samuel 2026-09-17: "se crea un BlockRow... luego se crea
+      // un segundo, luego se fusionan en uno." Root cause, confirmed live:
+      // `adapter.create`'s own success invalidates the period query the
+      // instant the block exists (its own onSuccess, before this function
+      // ever reaches the reconciliation that used to happen only after
+      // upsertPlanning+reorder ALSO resolved). A refetch landing in that
+      // window carries `created.id` with no plan yet (sortOrder defaults
+      // to 0, so it sorts FIRST) — but `pendingLocalRef`/`clientRowIdsRef`
+      // still only knew about `tempId` at that point, so the sync effect's
+      // own "still pending, don't replace" guard never covered the row
+      // under its REAL id, and both the fresh unplanned copy (first) and
+      // the still-optimistic one (last, under tempId) rendered as two
+      // separate rows until the reorder below finally resolved and
+      // reconciled them. Registering `created.id` as pending — and
+      // swapping the optimistic row onto it — THE MOMENT it's known (here,
+      // before the two awaits below that used to gate this) closes that
+      // window: the sync effect's existing guard now actually applies to
+      // the id a same-instant refetch could bring back.
       clientRowIdsRef.current.set(created.id, clientRowIdsRef.current.get(tempId)!)
       clientRowIdsRef.current.delete(tempId)
       pendingLocalRef.current.delete(tempId)
@@ -468,13 +492,42 @@ export function BlockListView({
         })
       })
       setAutoFocusBlockId((current) => (current === tempId ? created.id : current))
+
+      await adapter.upsertPlanning({ blockId: created.id, scale, anchor: `${dateKey}T00:00:00`, recurrence: null })
+      await adapter.reorder({
+        blockIds: [...roots.map((r) => r.blockId), created.id],
+        workspaceId: activeWorkspaceId ?? undefined,
+      })
+      // Safe to let a server refetch adopt this row now — create, plan,
+      // and reorder have all actually landed (each `await` above only
+      // resolves once its own mutation, including its `onSettled`, has
+      // finished), so the very next refetch's data will include this row,
+      // fully formed, not a half-created one. The tempId → created.id swap
+      // and re-focus already happened above, the instant `created.id` was
+      // known — nothing left to reconcile here but clearing the pending
+      // flag itself.
       pendingLocalRef.current.delete(created.id)
     } catch {
-      clientRowIdsRef.current.delete(tempId)
-      pendingLocalRef.current.delete(tempId)
-      setOrder(previousOrder)
-      setAutoFocusBlockId((current) => (current === tempId ? null : current))
-      notify({ tone: 'error', message: 'No se pudo crear.' })
+      if (createdId) {
+        // The block itself was created — only planning/reordering it
+        // failed. Rolling back to `previousOrder` here would silently drop
+        // a row that genuinely exists server-side; leaving it in `order`
+        // (already reconciled onto `createdId`, unplanned) and letting the
+        // next real refetch pick it up is the honest outcome — the person
+        // still sees their new row, un-scheduled, rather than being told
+        // it never happened when it did.
+        pendingLocalRef.current.delete(createdId)
+        notify({
+          tone: 'error',
+          message: 'Se creó, pero no se pudo planificar en este período.',
+        })
+      } else {
+        clientRowIdsRef.current.delete(tempId)
+        pendingLocalRef.current.delete(tempId)
+        setOrder(previousOrder)
+        setAutoFocusBlockId((current) => (current === tempId ? null : current))
+        notify({ tone: 'error', message: 'No se pudo crear.' })
+      }
     }
   }
 
