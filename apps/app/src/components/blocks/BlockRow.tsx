@@ -7,7 +7,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play, Trash2 } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
-import type { AgendaItem } from '@/hooks/use-agenda-api'
+import { doneStyleFor, type BlockListItem } from './block-list-item'
 
 /**
  * How late something is, as a background wash — ported verbatim from
@@ -42,28 +42,33 @@ function formatDuration(minutes: number): string {
 }
 
 /**
- * One row in Actions' own list — not `AgendaRow` (agenda-view's occurrence
- * row: hour, habit glyph, no sub-action tree) and not `EditableItem`
- * (shared with Journal, carries `Dashboard.tsx`'s own HTML5-drag-and-drop
- * handler, which has a real bug — nau#107 — reassigning a note's status on
- * drop). Built fresh against Actions' own hooks per the layout Samuel
- * specified 2026-09-04:
+ * One row in a `BlockListView` — generalized 2026-09-16 from Actions' own
+ * `ActionRow.tsx` (git history has the full pre-generalization file), per
+ * Samuel: "una abstracción completa para que sea exactamente lo mismo en
+ * Actions y References, solo que hidratado con Actions o References
+ * respectivamente." Every visual/interaction decision below is unchanged
+ * from `ActionRow` — this file is a rename + de-Actions-ing pass, not a
+ * redesign. See `tmp/flows/planning-scheduling-modal.md`'s "BlockListView"
+ * section for the full scope this generalization covers.
  *
- *   [DnD 6 points]  [sub-action toggle]  [checkmark]  [title]  [N sub-items]                [calendar] [person] [>]
+ * Not `AgendaRow` (agenda-view's occurrence row: hour, habit glyph, no
+ * sub-item tree, quarantined behind the retired "AgendaView" tab) and not
+ * `EditableItem` (shared with Journal, its own HTML5-drag bug nau#107).
  *
- * Left cluster and right cluster are visually separate groups — the gap
- * between them is a `flex-1` on this row's own root (BlockToolbar.tsx
- * already worked out why a wrapper div doesn't achieve this on its own:
- * the component whose internal `ml-auto` needs to push against real space
- * must itself take `flex-1`, not a div around it).
+ *   [DnD 6 points]  [sub-item toggle]  [checkmark]  [title]  [N sub-items]                [calendar] [person] [>]
  *
- * Reordering uses `@dnd-kit/sortable`, the same library and pattern
- * `AgendaRow.tsx`/`AgendaView.tsx` already use in production (in
- * quarantine under the "AgendaView" tab, but the mechanism itself is
- * proven) — not HTML5 native drag-and-drop, which is what the buggy
- * `Dashboard.tsx` handler uses.
+ * Reordering uses `@dnd-kit/sortable`, same as before generalization.
+ *
+ * `doneStyleFor(item)` (square/circle) replaces the old direct `item.isHabit
+ * ? 'rounded-full' : 'rounded-[3px]'` — same rule, same value, named
+ * separately in `block-list-item.ts` so a References row (a note reviewed
+ * once vs. reviewed periodically) gets the identical square/circle
+ * distinction with zero branching added here, per Samuel's own framing of
+ * this generalization: "una Reference que se revisa una vez, debe tener un
+ * checkmark cuadrado y otra que se revisa periódicamente un circle
+ * checkmark."
  */
-export function ActionRow({
+export function BlockRow({
   item,
   viewScale,
   hasChildren,
@@ -85,16 +90,14 @@ export function ActionRow({
   autoFocusTitle = false,
   onAutoFocusConsumed,
 }: {
-  item: AgendaItem
+  item: BlockListItem
   /**
-   * The scale this list itself is drawn at (`ActionsListView`'s own
-   * `scale` prop) — compared against `item.ownScale` to tell a row that
-   * genuinely belongs to this period from one rolled up from a finer one
-   * (only ever present at all when `ActionsPeriodControls`' "sub-periodos"
-   * toggle is on — see `use-agenda-api.ts`'s own `includeSubPeriods`).
-   * Samuel, 2026-09-11: "deberían estar identificadas visualmente
-   * separando las que son de periodos inferiores... de las que son
-   * propiamente del periodo."
+   * The scale this list itself is drawn at (`BlockListView`'s own `scale`
+   * prop) — compared against `item.ownScale` to tell a row that genuinely
+   * belongs to this period from one rolled up from a finer one (only ever
+   * present at all when the sub-periods toggle requested them). Samuel,
+   * 2026-09-11: "deberían estar identificadas visualmente separando las que
+   * son de periodos inferiores... de las que son propiamente del periodo."
    */
   viewScale: string
   hasChildren: boolean
@@ -103,51 +106,50 @@ export function ActionRow({
   childrenExpanded: boolean
   onToggleChildrenExpanded: () => void
   onToggleComplete: (done: boolean) => void
+  /** Right-click menu's own "Cancelar" — deletes/cancels the block outright, same as BlockEditor.tsx's own delete (no confirm() dialog there either, so none added here for consistency). */
   onCancel: () => void
   onMoveToTomorrow: () => void
   onMoveToThisWeek: () => void
-  /** Right-click menu's own "Eliminar" — deletes the block outright, same as BlockEditor.tsx's own delete (no confirm() dialog there either, so none added here for consistency). */
+  /** Right-click menu's own "Eliminar". */
   onDelete: () => void
   onTitleChange: (nextTitle: string) => void
   /**
-   * Samuel, 2026-09-14: "recuperar la función de asignar un estimado de
-   * tiempo a las acciones" — `estimateMinutes` already flows end-to-end on
-   * the backend and has a working input in `ItemComposer.tsx` (the
-   * quarantined AgendaView tab's own "+" form), but neither creating nor
-   * editing an item through THIS list ever had a way to set it. `null`
-   * clears the estimate (the badge below disappears — Badges' own "silence
-   * means nothing to say" rule already governs every other badge here).
+   * `estimateMinutes` — `null` clears the estimate (the badge below
+   * disappears — Badges' own "silence means nothing to say" rule already
+   * governs every other badge here). An adapter whose domain has no
+   * estimate concept can still pass this through unchanged; it just never
+   * gets called if the row shows no estimate badge to click (not gated
+   * here — every row always shows the badge/affordance, same as before
+   * generalization; a domain that truly wants it hidden is a future prop,
+   * not built speculatively now).
    */
   onEstimateChange: (nextMinutes: number | null) => void
   onOpenInBlockEditor: () => void
-  /** Calendar icon — "move to" a period/project. Disabled placeholder until nau#149's hierarchical navigator lands (this is Actions' own copy of the same gap ActionsSection.tsx's MoveTo already flags). */
+  /** Calendar icon — "move to" a period/project. Disabled placeholder until nau#149's hierarchical navigator lands. */
   onMoveTo?: () => void
-  /** Person icon — "assign to". No backend concept exists for this yet (confirmed: no assignee/assignedTo anywhere in @nau/actions or elsewhere) — always a disabled placeholder today. See nau#158. */
+  /** Person icon — "assign to". No backend concept exists for this yet in either domain — always a disabled placeholder today. See nau#158. */
   onAssign?: () => void
   level?: number
   /**
    * Which drop zone the currently-dragged item (if any) is hovering,
-   * computed by `ActionsListView` from the pointer's real position — not
+   * computed by `BlockListView` from the pointer's real position — not
    * derived here. `'above'`/`'below'` draw a thin insertion line;
    * `'on'` highlights the whole row (this is about to become the dragged
    * item's parent). `null` means nothing is being dragged over this row.
    */
   dropIndicator?: 'above' | 'below' | 'on' | null
   /**
-   * True for exactly one render — the row `ActionsListView`'s "+ Add
-   * action" just created — so its title mounts already editable, focused,
-   * ready to type. Standard "click to add, type immediately" flow (Notion,
-   * Linear, Todoist): without this, a newly-created row required moving
-   * the cursor, clicking the title, and deleting the "Sin título"
-   * placeholder text before the new action's name could be typed at all.
+   * True for exactly one render — the row the list's own "+ Add" affordance
+   * just created — so its title mounts already editable, focused, ready to
+   * type. Standard "click to add, type immediately" flow (Notion, Linear,
+   * Todoist).
    */
   autoFocusTitle?: boolean
   /**
    * Fired once, right after this row actually mounts with `autoFocusTitle`
-   * true — how `ActionsListView` knows to stop passing it, without relying
-   * on a timer that has no idea when (or whether) this row's create+plan+
-   * reorder round-trip actually finished and this row appeared. See its
-   * own comment on `autoFocusBlockId` for why a timer measured wrong here.
+   * true — how `BlockListView` knows to stop passing it, without relying on
+   * a timer that has no idea when (or whether) this row's create+plan+
+   * reorder round-trip actually finished and this row appeared.
    */
   onAutoFocusConsumed?: () => void
 }) {
@@ -156,14 +158,14 @@ export function ActionRow({
   // that (disabling sort participation for the current "on" target alone),
   // but `useSortable`'s `disabled` only stops a row from being *picked up*,
   // not from having its own transform recalculated as a *neighbor* being
-  // dragged makes way for it. The real fix lives in ActionsListView: no row
+  // dragged makes way for it. The real fix lives in BlockListView: no row
   // ever animates apart from another during a drag — the `strategy` passed
   // to `SortableContext` is unconditionally `() => null` — so there is no
   // live-reorder transform to fight with drag-into-nest in the first place;
   // `dropIndicator` is the only feedback during the gesture.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
 
-  // Reports back to ActionsListView the moment this row actually mounts
+  // Reports back to BlockListView the moment this row actually mounts
   // with autoFocusTitle — see onAutoFocusConsumed's own comment for why
   // this is the correct signal instead of a timer. `[]` deps: only the
   // initial mount matters, matching EditableText's own `startInEditMode`,
@@ -197,20 +199,18 @@ export function ActionRow({
   }
 
   // A row rolled up from a finer scale than this list itself is drawn at —
-  // only possible at all when ActionsPeriodControls' "sub-periodos" toggle
-  // requested them (use-agenda-api.ts's includeSubPeriods), never a normal
-  // state otherwise. Compared by string equality, not typicalMs: the view
-  // already knows its own scale id, and `ownScale` is that same vocabulary
-  // (`AgendaPeriod`/`ScaleId`), so there's nothing to resolve through the
-  // time registry just to answer "same or different".
+  // only possible at all when the sub-periods toggle requested them.
+  // Compared by string equality, not a time-registry lookup: the view
+  // already knows its own scale id, and `ownScale` is that same vocabulary,
+  // so there's nothing to resolve just to answer "same or different".
   const isSubPeriodItem = item.ownScale !== viewScale
-  // A habit collapsed into one representative row standing in for several
-  // real occurrences — see OccurrencesService.inView's own comment on why
-  // collapsing (not omitting) was the choice. Only possible when
-  // isSubPeriodItem is also true (collapsing only ever happens at a scale
-  // coarser than the habit's own), but checked independently since a
-  // future non-recurring rollup case should never accidentally inherit
-  // this badge.
+  // A habit (or a recurring reference) collapsed into one representative
+  // row standing in for several real occurrences — see
+  // OccurrencesService.inView's own comment on why collapsing (not
+  // omitting) was the choice. Only possible when isSubPeriodItem is also
+  // true (collapsing only ever happens at a scale coarser than the item's
+  // own), but checked independently since a future non-recurring rollup
+  // case should never accidentally inherit this badge.
   const occurrenceBadge = item.occurrenceCount > 1 ? item.occurrenceCount : null
 
   // "Sin título" isn't a placeholder — it's the real, literal `title`
@@ -237,10 +237,12 @@ export function ActionRow({
     ? new Date(item.carriedFrom).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
     : null
 
+  const doneStyle = doneStyleFor(item)
+
   return (
     <div
       ref={setNodeRef}
-      // Read by ActionsListView's onDragStart to snapshot every row's
+      // Read by BlockListView's onDragStart to snapshot every row's
       // original (pre-drag, unshifted) rect — see the comment on
       // `originalRectsRef` there for why the snapshot matters.
       data-action-row-id={id}
@@ -255,13 +257,12 @@ export function ActionRow({
         'hover:bg-gray-50 dark:hover:bg-gray-800/60',
         // Recurring-item wash — Samuel, 2026-09-14: "vamos a reforzar la
         // identificación visual de las acciones recurrentes... con un
-        // fondo ligeramente colorado", on top of ActionsSection's own
-        // Repeat-icon badge (kept as-is, see the badge below) rather than
-        // replacing it — a second, independent signal, not a redesign of
-        // the first. Placed BEFORE overdueTint so overdue's own wash (a
-        // more urgent signal — something is actually late) wins when a
-        // habit is also overdue, instead of the two competing on identical
-        // specificity.
+        // fondo ligeramente colorado", on top of the Repeat-icon badge
+        // (kept as-is, see the badge below) rather than replacing it — a
+        // second, independent signal, not a redesign of the first. Placed
+        // BEFORE overdueTint so overdue's own wash (a more urgent signal —
+        // something is actually late) wins when a recurring item is also
+        // overdue, instead of the two competing on identical specificity.
         item.isHabit && 'bg-violet-50/50 dark:bg-violet-500/5',
         // Overdue wash — ported from AgendaRow.tsx (see overdueTint's own
         // comment). Applied before isDragging/done so those still win
@@ -287,7 +288,7 @@ export function ActionRow({
         // "between".
         dropIndicator === 'on' && 'bg-emerald-50 ring-2 ring-emerald-400 dark:bg-emerald-950/30 dark:ring-emerald-600',
       )}
-      onDoubleClick={(e) => {
+      onDoubleClick={() => {
         // "Anywhere else than the title text box and other component
         // features" — the title has its own onClick (EditableText) that
         // already stops this from reaching here while editing; the
@@ -305,10 +306,7 @@ export function ActionRow({
         // row is the target, not just the checkbox, matching how a native
         // context menu works — right-click anywhere on the row opens it.
         // `preventDefault` is what actually stops the browser's own menu
-        // from appearing underneath — Samuel's other report ("cuando doy
-        // doble click salen las opciones de Chrome" was actually this: no
-        // context-menu handler existed at all before this, so every right-
-        // click fell through to Chrome's native one).
+        // from appearing underneath.
         e.preventDefault()
         setMenuPosition({ x: e.clientX, y: e.clientY })
       }}
@@ -338,16 +336,7 @@ export function ActionRow({
         time-tracking, start/stop across sessions, per nau#163's own
         design). `disabled`, not a stubbed onClick: a clickable button
         that silently does nothing is worse than one that visibly can't be
-        clicked yet — the cursor and lack of any hover-response on the
-        icon itself both say "not wired up" without needing a tooltip
-        explaining why a click did nothing.
-
-        Same visible-on-row-hover treatment as the drag handle just
-        above (text-transparent → group-hover reveals it), not the
-        sub-action toggle's always-reserved-space pattern below — this
-        icon has no state to reflect yet (no timer is ever running from
-        here), so there is nothing lost by letting it disappear
-        entirely when the row isn't hovered.
+        clicked yet.
       */}
       <button
         disabled
@@ -358,14 +347,14 @@ export function ActionRow({
         <Play className="h-4 w-4" />
       </button>
 
-      {/* [sub-action toggle icon] — before the checkmark, per spec. Always reserves its width (even with no children) so rows align in a column regardless of which rows have sub-actions. */}
+      {/* [sub-item toggle icon] — before the checkmark, per spec. Always reserves its width (even with no children) so rows align in a column regardless of which rows have sub-items. */}
       <button
         onClick={(e) => {
           e.stopPropagation()
           onToggleChildrenExpanded()
         }}
         disabled={!hasChildren}
-        aria-label={childrenExpanded ? 'Colapsar sub-acciones' : 'Expandir sub-acciones'}
+        aria-label={childrenExpanded ? 'Colapsar sub-elementos' : 'Expandir sub-elementos'}
         className={cn(
           'shrink-0 rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700',
           !hasChildren && 'invisible',
@@ -382,13 +371,11 @@ export function ActionRow({
         aria-label={item.isHabit ? 'Marcar como hecho' : item.done ? 'Marcada como completada' : 'Marcar como completada'}
         className={cn(
           'flex h-4 w-4 shrink-0 items-center justify-center border transition-colors',
-          // A square completes, a circle is performed — decided in 2022,
-          // already the shape AgendaRow.tsx/EditableItem.tsx use; ported
-          // here as the same reinforcement request that added the
-          // violet wash above, Samuel: "vamos a mantener el indicador
-          // visual de recurrencia... y también reforzar... con el
-          // circle checkmark."
-          item.isHabit ? 'rounded-full' : 'rounded-[3px]',
+          // A square completes, a circle is performed — see
+          // `doneStyleFor`'s own comment (block-list-item.ts) for why this
+          // is the same rule for a recurring Reference as for a habit, not
+          // a new one invented for this generalization.
+          doneStyle === 'circle' ? 'rounded-full' : 'rounded-[3px]',
           item.done
             ? 'border-emerald-600 bg-emerald-600 text-white'
             : 'border-gray-300 bg-white hover:border-emerald-500 dark:border-gray-600 dark:bg-gray-900',
@@ -414,16 +401,19 @@ export function ActionRow({
         />
       </div>
 
-      {/* Habit/recurrence indicator — kept exactly as ActionsSection.tsx's
-          own Badges component renders it (bare Repeat icon, "Hábito"
-          tooltip, no label text) per Samuel's own instruction: "vas a
-          mantener el indicador visual de recurrencia como está en
-          ActionsSection". The circle checkmark and violet wash above are
-          the NEW reinforcement; this icon is deliberately unchanged. */}
+      {/* Recurrence indicator — bare Repeat icon, "Se repite" tooltip, no
+          label text, per Samuel's own instruction (kept exactly as
+          ActionsSection.tsx's own Badges component rendered it before this
+          generalization): "vas a mantener el indicador visual de
+          recurrencia como está." The circle checkmark and violet wash
+          above are the reinforcement; this icon is unchanged. Tooltip text
+          generalized from "Hábito" (Actions-specific) to "Se repite" — a
+          recurring reference is not a habit in the domain sense, but the
+          icon's meaning ("this repeats") is identical either way. */}
       {item.isHabit && (
         <span
           className="inline-flex shrink-0 items-center gap-0.5 text-gray-400 dark:text-gray-500"
-          title="Hábito"
+          title="Se repite"
         >
           <Repeat className="h-3 w-3" />
         </span>
@@ -444,8 +434,8 @@ export function ActionRow({
         </span>
       )}
 
-      {/* Occurrence-count badge — a habit collapsed into one row standing
-          in for several real occurrences this period (see
+      {/* Occurrence-count badge — a recurring item collapsed into one row
+          standing in for several real occurrences this period (see
           OccurrencesService.inView's own comment). Distinct from the
           sub-items counter below: this counts OCCURRENCES OF THIS SAME
           block, not distinct children. */}
@@ -462,7 +452,7 @@ export function ActionRow({
       {childCount > 0 && (
         <span
           className="flex shrink-0 items-center gap-1 text-xs text-gray-400 dark:text-gray-500"
-          title={`${childCount} sub-acción${childCount === 1 ? '' : 'es'}`}
+          title={`${childCount} sub-elemento${childCount === 1 ? '' : 's'}`}
         >
           <Layers className="h-3 w-3" />
           {childCount}
@@ -497,7 +487,7 @@ export function ActionRow({
       {/* Estimated-duration badge — click to edit/assign. See EstimateBadge's own comment for why it's a small popover rather than an inline swap like the title's. Last of the informational badges, right before the right-side action cluster, since it's interactive (not just informational) the way every badge above it is. */}
       <EstimateBadge minutes={item.estimateMinutes} onChange={onEstimateChange} />
 
-      {/* Right cluster: calendar (move to) / person (assign) / open-in-BlockEditor. flex-1 above already opened the gap; this cluster just needs ml-auto is not itself required since the flex-1 wrapper (title's min-w-0 flex-1) plus this row's own items-center already produce the separation — see the width the title's flex-1 leaves. */}
+      {/* Right cluster: calendar (move to) / person (assign) / open-in-BlockEditor. flex-1 above already opened the gap. */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <button
           onClick={(e) => {
@@ -612,20 +602,12 @@ export function ActionRow({
 
 /**
  * Click-to-edit duration badge — Samuel, 2026-09-14: "recuperar la función
- * de asignar un estimado de tiempo a las acciones." `ItemComposer.tsx` has
- * this same field at CREATE time; this is the missing piece — setting or
- * changing it on an EXISTING row, which the current Acciones list never
- * offered at all (only the quarantined AgendaView tab's own composer did).
- *
- * A plain `<input type="number">` rather than reusing `EditableText` —
- * that component is built around single/multi-line prose (a title), not a
- * bounded numeric value, and would need its own numeric-parsing branch
- * bolted on for one caller. Follows the same click-to-edit shape as the
- * title next to it, just with its own small popover instead of swapping
- * in place — a bare number with no unit reads ambiguously inline ("30"
- * could be anything), so the input needs the "min" label INSIDE the
- * editing state, which a plain inline swap (like the title's own) has no
- * room for at this badge's size.
+ * de asignar un estimado de tiempo a las acciones." Follows the same
+ * click-to-edit shape as the title next to it, just with its own small
+ * popover instead of swapping in place — a bare number with no unit reads
+ * ambiguously inline ("30" could be anything), so the input needs the "min"
+ * label INSIDE the editing state, which a plain inline swap has no room for
+ * at this badge's size.
  */
 function EstimateBadge({
   minutes,

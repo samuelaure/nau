@@ -1,30 +1,21 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import '@testing-library/jest-dom'
-import { ActionsPeriodStream } from './ActionsPeriodStream'
-import { useAgenda, useSetCompletion, useReorderAgenda, type Agenda, type AgendaItem } from '@/hooks/use-agenda-api'
-import { useUpsertPlanning } from '@/hooks/use-schedule-api'
-import {
-  useUpdateActionItem,
-  useCreateActionItem,
-  useDeleteActionItem,
-  useGetActionItems,
-} from '@/actions/use-action-items'
+import { BlockPeriodStream } from './BlockPeriodStream'
+import type { BlockAdapter } from './block-adapter'
+import type { BlockListItem } from './block-list-item'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { usePeriodAt, usePeriodsIn } from '@/core/periods/use-periods'
 import { notify } from '@/core/notifications/notifications-store'
-import { useActionsPeriodStore } from './actions-period-store'
+import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
 
-jest.mock('@/hooks/use-agenda-api')
-jest.mock('@/hooks/use-schedule-api')
-jest.mock('@/actions/use-action-items')
 jest.mock('@/core/identity/workspace-store')
 jest.mock('@/core/periods/use-periods')
 jest.mock('@/core/notifications/notifications-store', () => ({ notify: jest.fn() }))
 jest.mock('@/components/editor/BlockEditor', () => ({ BlockEditor: () => null }))
 
 /**
- * Integration-level: real ActionsPeriodStream + real PeriodBlock + real
- * ActionsListView, all sharing the one real DndContext this whole file
+ * Integration-level: real BlockPeriodStream + real PeriodBlock + real
+ * BlockListView, all sharing the one real DndContext this whole file
  * exists to verify. This is where every above/below/on/cycle-prevention
  * test that used to live in ActionsListView.spec.tsx moved to (nau#, the
  * cross-period drag redesign, 2026-09-07) — a single period's own drag
@@ -32,22 +23,27 @@ jest.mock('@/components/editor/BlockEditor', () => ({ BlockEditor: () => null })
  * shared context this component owns, so the tests for it live here now,
  * alongside the genuinely new cross-period cases (drop on a closed
  * header, drop directly into a different open period's list).
+ *
+ * Generalized 2026-09-16 from ActionsPeriodStream.spec.tsx (git history has
+ * the pre-generalization file) — the 7 individual Actions hooks
+ * (`useAgenda`, `useSetCompletion`, `useReorderAgenda`, `useUpsertPlanning`,
+ * `useUpdateActionItem`, `useCreateActionItem`, `useDeleteActionItem`,
+ * `useGetActionItems`) are replaced by one hand-built `adapter: BlockAdapter`
+ * whose methods are plain `jest.fn()`s, following the same pattern
+ * `BlockListView.spec.tsx` already established for the row-level view. Every
+ * adapter method is a Promise (`await adapter.x(...)`), not the old
+ * `mutate(input, {onSuccess, onError})` two-arg callback shape — failure
+ * paths that used to invoke `onError()` synchronously are now
+ * `mockRejectedValueOnce` + `await act(async () => {})` after the triggering
+ * event, same translation `BlockListView.spec.tsx` already uses.
  */
 
-const useAgendaMock = useAgenda as jest.Mock
-const useSetCompletionMock = useSetCompletion as jest.Mock
-const useReorderAgendaMock = useReorderAgenda as jest.Mock
-const useUpsertPlanningMock = useUpsertPlanning as jest.Mock
-const useUpdateActionItemMock = useUpdateActionItem as jest.Mock
-const useCreateActionItemMock = useCreateActionItem as jest.Mock
-const useDeleteActionItemMock = useDeleteActionItem as jest.Mock
-const useGetActionItemsMock = useGetActionItems as jest.Mock
 const useActiveWorkspaceIdMock = useActiveWorkspaceId as jest.Mock
 const usePeriodAtMock = usePeriodAt as jest.Mock
 const usePeriodsInMock = usePeriodsIn as jest.Mock
 const notifyMock = notify as jest.Mock
 
-const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
+const makeBlockItem = (overrides: Partial<BlockListItem> = {}): BlockListItem => ({
   blockId: 'action-1',
   type: 'action',
   title: 'Buy milk',
@@ -73,18 +69,6 @@ const makeAgendaItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
   ownScale: 'day',
   occurrenceCount: 1,
   ...overrides,
-})
-
-const makeAgenda = (items: AgendaItem[]): Agenda => ({
-  scale: 'day',
-  label: 'day',
-  start: '2026-06-15T00:00:00.000Z',
-  end: '2026-06-15T23:59:59.999Z',
-  timezone: 'UTC',
-  items,
-  plannedMinutes: 0,
-  unestimatedCount: 0,
-  carriedCount: 0,
 })
 
 const makePeriod = (dateKey: string) => ({
@@ -121,7 +105,7 @@ jest.mock('@dnd-kit/sortable', () => {
   }
 })
 
-// JSDOM has no ResizeObserver — ActionsPeriodStream's own row-height
+// JSDOM has no ResizeObserver — BlockPeriodStream's own row-height
 // measurement (for GroupingColumn's bracket) needs one to mount without
 // throwing. A no-op stand-in is enough here: this file's own tests never
 // assert on measured pixel heights (GroupingColumn.spec.tsx does, with
@@ -134,7 +118,7 @@ class ResizeObserverStub {
 }
 ;(global as any).ResizeObserver = ResizeObserverStub
 
-// ActionsPeriodStream's own scroll-down auto-load (nau#, 2026-09-07) reads
+// BlockPeriodStream's own scroll-down auto-load (nau#, 2026-09-07) reads
 // `[data-app-shell-main]`'s real scrollTop/scrollHeight/clientHeight via a
 // plain `scroll` listener — NOT IntersectionObserver, which was tried
 // first and never fired a second callback against this app's real nested
@@ -146,21 +130,21 @@ class ResizeObserverStub {
 // mechanism instead of capturing and manually invoking an internal
 // callback the way the retired IntersectionObserver approach needed to.
 
-describe('ActionsPeriodStream', () => {
-  let setCompletionMutate: jest.Mock
-  let reorderMutate: jest.Mock
-  let reorderMutateAsync: jest.Mock
-  let upsertPlanningMutate: jest.Mock
-  let updateActionItemMutate: jest.Mock
-  let deleteActionItemMutate: jest.Mock
-  let createActionItemMutateAsync: jest.Mock
-  /** date (YYYY-MM-DD) -> the AgendaItem list useAgenda should answer for that day. Every ActionsListView instance queries its own day independently, so the mock has to route by the query's own `date` param rather than return one fixed value. */
-  let agendaByDay: Map<string, AgendaItem[]>
+describe('BlockPeriodStream', () => {
+  let setCompletion: jest.Mock
+  let reorder: jest.Mock
+  let upsertPlanning: jest.Mock
+  let update: jest.Mock
+  let del: jest.Mock
+  let create: jest.Mock
+  let adapter: BlockAdapter
+  /** date (YYYY-MM-DD) -> the BlockListItem list adapter.usePeriod should answer for that day. Every BlockListView instance queries its own day independently, so the mock has to route by the query's own `date` param rather than return one fixed value. */
+  let agendaByDay: Map<string, BlockListItem[]>
 
   beforeEach(() => {
-    // Local noon on 2026-06-15, not a fixed UTC instant — ActionsPeriodStream's
+    // Local noon on 2026-06-15, not a fixed UTC instant — BlockPeriodStream's
     // own `center` now truncates `new Date()` to LOCAL midnight (its own
-    // comment explains why: a real hydration bug this file's new
+    // comment explains why: a real hydration bug this file's own
     // `data-row-key` attribute made visible). A fixed UTC instant would
     // truncate to a different calendar day depending on which timezone the
     // test runs in (confirmed: Europe/Madrid in June is UTC+2, so
@@ -172,7 +156,7 @@ describe('ActionsPeriodStream', () => {
     const localNoon = new Date(2026, 5, 15, 12, 0, 0)
     jest.useFakeTimers().setSystemTime(localNoon)
 
-    // ActionsPeriodStream's navigation state now lives in a module-level
+    // BlockPeriodStream's navigation state now lives in a module-level
     // Zustand store (actions-period-store.ts, lifted out so a topbar
     // scale picker can reach it — nau#, 2026-09-08), which means it
     // otherwise SURVIVES across tests in this file, unlike the old local
@@ -186,33 +170,56 @@ describe('ActionsPeriodStream', () => {
       center: new Date(2026, 5, 15),
       past: 3,
       future: 1,
+      showSubPeriods: false,
+      showCompleted: true,
     })
 
-    setCompletionMutate = jest.fn()
-    reorderMutate = jest.fn()
-    reorderMutateAsync = jest.fn().mockResolvedValue({})
-    upsertPlanningMutate = jest.fn()
-    updateActionItemMutate = jest.fn()
-    deleteActionItemMutate = jest.fn()
-    createActionItemMutateAsync = jest.fn().mockResolvedValue({ id: 'new-action' })
+    setCompletion = jest.fn().mockResolvedValue(undefined)
+    reorder = jest.fn().mockResolvedValue(undefined)
+    upsertPlanning = jest.fn().mockResolvedValue(undefined)
+    update = jest.fn().mockResolvedValue(undefined)
+    del = jest.fn().mockResolvedValue(undefined)
+    create = jest.fn().mockResolvedValue({ id: 'new-action' })
     agendaByDay = new Map()
 
-    // Memoized by date/at, not recomputed on every call — real React Query
+    // Memoized by date, not recomputed on every call — real React Query
     // returns the same `data` object reference across renders until a
-    // refetch actually resolves. A mock that builds a fresh object every
-    // call breaks that: ActionsListView's own `useEffect(() =>
+    // refetch actually resolves. A mock that builds a fresh array every
+    // call breaks that: BlockListView's own `useEffect(() =>
     // setOrder(data?.items ?? []), [data?.items])` would then fire on
     // every single render (a new array identity each time, despite equal
     // content), which in turn re-fires the registration effect below it,
     // calling forceIdsRecompute() and re-rendering the whole tree — an
     // infinite loop that hung this suite outright before this fix (a test
     // artifact, not a bug in the real component, which never receives a
-    // "new" `data.items` from a query that hasn't actually refetched).
-    const agendaCache = new Map<string, Agenda>()
-    useAgendaMock.mockImplementation(({ date }: { date: string }) => {
-      if (!agendaCache.has(date)) agendaCache.set(date, makeAgenda(agendaByDay.get(date) ?? []))
-      return { data: agendaCache.get(date), isLoading: false, isError: false }
-    })
+    // "new" `data.items` from a query that hasn't actually refetched) —
+    // same failure mode the original ActionsPeriodStream.spec.tsx's own
+    // `useAgendaMock` comment already documented for the pre-generalization
+    // hook mock; the adapter version needs the identical fix.
+    const agendaCache = new Map<string, BlockListItem[]>()
+    adapter = {
+      // Simulates useAgenda's own real filtering-by-date behavior: each
+      // PeriodBlock/BlockListView instance calls usePeriod with its own
+      // `date`, and this routes to that day's fixture list. A plain
+      // synchronous function (not a real hook) is enough here — the
+      // contract only requires it be CALLABLE from within the React tree
+      // BlockListView mounts it in, same reasoning `BlockAdapter`'s own
+      // comment on `usePeriod` gives for why a domain hook can wrap a real
+      // `useAgenda()` while a test can wrap a plain closure instead.
+      usePeriod: ({ date }) => {
+        if (!agendaCache.has(date)) agendaCache.set(date, agendaByDay.get(date) ?? [])
+        return { items: agendaCache.get(date), isLoading: false, isError: false }
+      },
+      setCompletion: (...args) => setCompletion(...args),
+      reorder: (...args) => reorder(...args),
+      upsertPlanning: (...args) => upsertPlanning(...args),
+      update: (...args) => update(...args),
+      delete: (...args) => del(...args),
+      create: (...args) => create(...args),
+      useAllBlocks: () => ({ blocksById: new Map() }),
+      addLabel: 'Add action',
+    }
+
     const periodCache = new Map<string, ReturnType<typeof makePeriod>>()
     usePeriodAtMock.mockImplementation(({ at }: { at: string }) => {
       // NOT `at.slice(0, 10)` — `at` is `anchor.toISOString()`, always UTC,
@@ -239,13 +246,6 @@ describe('ActionsPeriodStream', () => {
     // the grouping column itself; GroupingColumn.spec.tsx covers its own
     // behavior in isolation.
     usePeriodsInMock.mockReturnValue({ data: { periods: [], timezone: 'UTC' } })
-    useSetCompletionMock.mockReturnValue({ mutate: setCompletionMutate })
-    useReorderAgendaMock.mockReturnValue({ mutate: reorderMutate, mutateAsync: reorderMutateAsync })
-    useUpsertPlanningMock.mockReturnValue({ mutate: upsertPlanningMutate, mutateAsync: jest.fn().mockResolvedValue({}) })
-    useUpdateActionItemMock.mockReturnValue({ mutate: updateActionItemMutate })
-    useCreateActionItemMock.mockReturnValue({ mutateAsync: createActionItemMutateAsync })
-    useDeleteActionItemMock.mockReturnValue({ mutate: deleteActionItemMutate })
-    useGetActionItemsMock.mockReturnValue({ data: [] })
     useActiveWorkspaceIdMock.mockReturnValue('ws-1')
     notifyMock.mockClear()
   })
@@ -256,14 +256,14 @@ describe('ActionsPeriodStream', () => {
   })
 
   it('renders one block per anchor in the initial window', () => {
-    render(<ActionsPeriodStream />)
-    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(4) // 1 future + 3 counting today backward, per ActionsPeriodStream.tsx's own anchorRun call
+    render(<BlockPeriodStream adapter={adapter} />)
+    expect(document.querySelectorAll('[data-period-drop-id]').length).toBe(4) // 1 future + 3 counting today backward, per BlockPeriodStream.tsx's own anchorRun call
   })
 
   /**
    * A stand-in for `AppShell`'s real `<main data-app-shell-main>` — added
    * to `document.body` (not just rendered inside the component tree,
-   * since `ActionsPeriodStream` looks it up via `document.querySelector`,
+   * since `BlockPeriodStream` looks it up via `document.querySelector`,
    * exactly matching how the real component finds its real scroll
    * ancestor rather than receiving it as a prop). JSDOM always reports
    * `scrollHeight`/`clientHeight`/`scrollTop` as 0 for every element (no
@@ -300,7 +300,7 @@ describe('ActionsPeriodStream', () => {
     // Samuel, 2026-09-07: "el revelar hacia arriba (periodos futuros) debe
     // permanecer como está actualmente [con el botón]" — only the future
     // direction keeps a button.
-    render(<ActionsPeriodStream />)
+    render(<BlockPeriodStream adapter={adapter} />)
     expect(screen.getAllByText('Cargar más')).toHaveLength(1)
   })
 
@@ -319,7 +319,7 @@ describe('ActionsPeriodStream', () => {
     // scrollHeight/clientHeight off that element directly, which this
     // test drives for real via `fireEvent.scroll`.
     const shell = mountShellMain()
-    render(<ActionsPeriodStream />)
+    render(<BlockPeriodStream adapter={adapter} />)
     const before = document.querySelectorAll('[data-period-drop-id]').length
 
     shell.growContent(2000) // enough that "at the top" is genuinely far from the bottom
@@ -334,7 +334,7 @@ describe('ActionsPeriodStream', () => {
 
   it('the future-direction button still requires an explicit click — scrolling alone does not extend it', () => {
     const shell = mountShellMain()
-    render(<ActionsPeriodStream />)
+    render(<BlockPeriodStream adapter={adapter} />)
 
     shell.growContent(2000)
     shell.scrollToDistanceFromBottom(50)
@@ -353,8 +353,8 @@ describe('ActionsPeriodStream', () => {
   describe('same-period drag (unchanged behavior, now routed through the shared context)', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
-        makeAgendaItem({ blockId: 'action-2', title: 'Walk the dog', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeBlockItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'action-2', title: 'Walk the dog', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
       ])
       jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
         const rowId = this.getAttribute?.('data-action-row-id')
@@ -378,26 +378,26 @@ describe('ActionsPeriodStream', () => {
     }
 
     it('dropping on the middle band nests, instead of reordering', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       // action-2 spans 80..120; "on" band center ~100.
       drag('action-1@2026-06-15T00:00:00.000Z', 'action-2@2026-06-15T00:00:01.000Z', 78)
-      expect(updateActionItemMutate).toHaveBeenCalledWith({ id: 'action-1', body: { parentId: 'action-2' } }, expect.anything())
-      expect(reorderMutate).not.toHaveBeenCalled()
+      expect(update).toHaveBeenCalledWith({ id: 'action-1', body: { parentId: 'action-2' } })
+      expect(reorder).not.toHaveBeenCalled()
     })
 
     it('dropping near the top edge reorders instead of nesting', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       drag('action-1@2026-06-15T00:00:00.000Z', 'action-2@2026-06-15T00:00:01.000Z', 55)
-      expect(reorderMutate).toHaveBeenCalled()
-      expect(updateActionItemMutate).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
+      expect(reorder).toHaveBeenCalled()
+      expect(update).not.toHaveBeenCalledWith(expect.objectContaining({ body: { parentId: 'action-2' } }))
     })
   })
 
   describe('completed/pending: same-period reorder never crosses the line', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'done-1', title: 'Done', occurrenceAt: '2026-06-15T00:00:00.000Z', done: true, sortOrder: 0 }),
-        makeAgendaItem({ blockId: 'pending-1', title: 'Pending', occurrenceAt: '2026-06-15T00:00:01.000Z', sortOrder: 1 }),
+        makeBlockItem({ blockId: 'done-1', title: 'Done', occurrenceAt: '2026-06-15T00:00:00.000Z', done: true, sortOrder: 0 }),
+        makeBlockItem({ blockId: 'pending-1', title: 'Pending', occurrenceAt: '2026-06-15T00:00:01.000Z', sortOrder: 1 }),
       ])
       jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
         const rowId = this.getAttribute?.('data-action-row-id')
@@ -411,7 +411,7 @@ describe('ActionsPeriodStream', () => {
     afterEach(() => jest.restoreAllMocks())
 
     it('dragging pending toward the above band of a completed row in the SAME period offers no reorder', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       act(() => capturedHandlers!.onDragStart({ active: { id: 'pending-1@2026-06-15T00:00:01.000Z' } }))
       act(() =>
         capturedHandlers!.onDragMove({
@@ -426,9 +426,9 @@ describe('ActionsPeriodStream', () => {
   describe('cycle prevention, now enforced centrally', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'grandparent', title: 'Grandparent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
-        makeAgendaItem({ blockId: 'parent', title: 'Parent', parentId: 'grandparent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
-        makeAgendaItem({ blockId: 'child', title: 'Child', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
+        makeBlockItem({ blockId: 'grandparent', title: 'Grandparent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'parent', title: 'Parent', parentId: 'grandparent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeBlockItem({ blockId: 'child', title: 'Child', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
       ])
       jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
         const rowId = this.getAttribute?.('data-action-row-id')
@@ -443,9 +443,9 @@ describe('ActionsPeriodStream', () => {
     afterEach(() => jest.restoreAllMocks())
 
     it('refuses to nest a grandparent into its own grandchild', () => {
-      render(<ActionsPeriodStream />)
-      fireEvent.click(screen.getAllByLabelText('Expandir sub-acciones')[0]!)
-      fireEvent.click(screen.getAllByLabelText('Expandir sub-acciones')[0]!)
+      render(<BlockPeriodStream adapter={adapter} />)
+      fireEvent.click(screen.getAllByLabelText('Expandir sub-elementos')[0]!)
+      fireEvent.click(screen.getAllByLabelText('Expandir sub-elementos')[0]!)
 
       act(() => capturedHandlers!.onDragStart({ active: { id: 'grandparent@2026-06-15T00:00:00.000Z' } }))
       const event = {
@@ -455,15 +455,15 @@ describe('ActionsPeriodStream', () => {
       act(() => capturedHandlers!.onDragMove(event))
       act(() => capturedHandlers!.onDragEnd(event))
 
-      expect(updateActionItemMutate).not.toHaveBeenCalled()
-      expect(reorderMutate).not.toHaveBeenCalled()
+      expect(update).not.toHaveBeenCalled()
+      expect(reorder).not.toHaveBeenCalled()
     })
   })
 
   describe('cross-period: dropping onto a CLOSED period\'s own header', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
       ])
       // Every header renders regardless of open/closed — this file's own
       // data-period-drop-id, present unconditionally on PeriodBlock's root.
@@ -478,7 +478,7 @@ describe('ActionsPeriodStream', () => {
     afterEach(() => jest.restoreAllMocks())
 
     it('re-plans the block at the target day, removing it from the origin period optimistically', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
 
       act(() => capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-06-15T00:00:00.000Z' } }))
       const event = {
@@ -488,9 +488,8 @@ describe('ActionsPeriodStream', () => {
       act(() => capturedHandlers!.onDragMove(event))
       act(() => capturedHandlers!.onDragEnd(event))
 
-      expect(upsertPlanningMutate).toHaveBeenCalledWith(
+      expect(upsertPlanning).toHaveBeenCalledWith(
         expect.objectContaining({ blockId: 'action-1', scale: 'day', anchor: '2026-06-14T00:00:00' }),
-        expect.anything(),
       )
       // Removed from the origin list immediately — the optimistic half of
       // the move, so the drag reads as having worked without waiting on
@@ -498,9 +497,9 @@ describe('ActionsPeriodStream', () => {
       expect(screen.queryByText('Buy milk')).not.toBeInTheDocument()
     })
 
-    it('rolls the item back into its origin period and notifies on failure', () => {
-      upsertPlanningMutate.mockImplementation((_input, { onError }: any) => onError())
-      render(<ActionsPeriodStream />)
+    it('rolls the item back into its origin period and notifies on failure', async () => {
+      upsertPlanning.mockRejectedValueOnce(new Error('boom'))
+      render(<BlockPeriodStream adapter={adapter} />)
 
       act(() => capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-06-15T00:00:00.000Z' } }))
       const event = {
@@ -509,13 +508,14 @@ describe('ActionsPeriodStream', () => {
       }
       act(() => capturedHandlers!.onDragMove(event))
       act(() => capturedHandlers!.onDragEnd(event))
+      await act(async () => {})
 
       expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }))
       expect(screen.getByText('Buy milk')).toBeInTheDocument()
     })
 
     it('a header shows the "on" highlight while a drag hovers it', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       act(() => capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-06-15T00:00:00.000Z' } }))
       act(() =>
         capturedHandlers!.onDragMove({
@@ -536,17 +536,17 @@ describe('ActionsPeriodStream', () => {
     // Samuel, 2026-09-08: moving a parent with children whose OWN planning
     // sits in the same period should ask before moving them too; children
     // with no planning of their own (not yet a real case — see
-    // ActionsPeriodStream.tsx's own `hasOwnPlanning` comment) move
+    // BlockPeriodStream.tsx's own `hasOwnPlanning` comment) move
     // automatically, with no question. Every child fixture below has its
-    // own `Planning` implicitly, per makeAgendaItem's own shape (a plain
-    // AgendaItem — there is no way to express "no own planning" in the
+    // own `Planning` implicitly, per makeBlockItem's own shape (a plain
+    // BlockListItem — there is no way to express "no own planning" in the
     // contract yet), so this exercises exactly the "always ask" path that
     // is real today.
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
-        makeAgendaItem({ blockId: 'child-1', title: 'Child one', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
-        makeAgendaItem({ blockId: 'child-2', title: 'Child two', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
+        makeBlockItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'child-1', title: 'Child one', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeBlockItem({ blockId: 'child-2', title: 'Child two', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
       ])
       jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
         const headerId = this.getAttribute?.('data-period-drop-id')
@@ -567,67 +567,65 @@ describe('ActionsPeriodStream', () => {
     }
 
     it('does NOT move the parent immediately when it has same-period children — a confirmation shows first', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       dragParentToYesterday()
       // No upsertPlanning call yet — the parent's own move is deferred
       // until the modal is answered, not applied optimistically ahead of
       // the question the way a childless move already is.
-      expect(upsertPlanningMutate).not.toHaveBeenCalled()
-      expect(screen.getByText('Mover sub-acciones también')).toBeInTheDocument()
+      expect(upsertPlanning).not.toHaveBeenCalled()
+      expect(screen.getByText('Mover sub-elementos también')).toBeInTheDocument()
     })
 
     it('lists every affected child\'s own title in the confirmation', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       dragParentToYesterday()
       expect(screen.getByText('Child one')).toBeInTheDocument()
       expect(screen.getByText('Child two')).toBeInTheDocument()
     })
 
     it('"Solo este" moves only the parent, leaving both children exactly where they were', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       dragParentToYesterday()
       fireEvent.click(screen.getByText('Solo este'))
 
-      expect(upsertPlanningMutate).toHaveBeenCalledTimes(1)
-      expect(upsertPlanningMutate).toHaveBeenCalledWith(
+      expect(upsertPlanning).toHaveBeenCalledTimes(1)
+      expect(upsertPlanning).toHaveBeenCalledWith(
         expect.objectContaining({ blockId: 'parent', anchor: '2026-06-14T00:00:00' }),
-        expect.anything(),
       )
       expect(screen.getByText('Child one')).toBeInTheDocument()
       expect(screen.getByText('Child two')).toBeInTheDocument()
     })
 
     it('"Mover también" moves the parent AND every same-period child', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       dragParentToYesterday()
       fireEvent.click(screen.getByText('Mover también'))
 
-      expect(upsertPlanningMutate).toHaveBeenCalledTimes(3)
+      expect(upsertPlanning).toHaveBeenCalledTimes(3)
       for (const blockId of ['parent', 'child-1', 'child-2']) {
-        expect(upsertPlanningMutate).toHaveBeenCalledWith(
+        expect(upsertPlanning).toHaveBeenCalledWith(
           expect.objectContaining({ blockId, anchor: '2026-06-14T00:00:00' }),
-          expect.anything(),
         )
       }
     })
 
     it('dismissing the confirmation (clicking outside) cancels the whole move — nothing moves', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       dragParentToYesterday()
       // The outer overlay itself is the cancel target — clicking the
       // dialog's own content stops propagation precisely so this doesn't
       // also fire when interacting with the list or buttons inside it.
-      fireEvent.click(screen.getByText('Mover sub-acciones también').closest('.fixed')!)
+      fireEvent.click(screen.getByText('Mover sub-elementos también').closest('.fixed')!)
 
-      expect(upsertPlanningMutate).not.toHaveBeenCalled()
-      expect(screen.queryByText('Mover sub-acciones también')).not.toBeInTheDocument()
+      expect(upsertPlanning).not.toHaveBeenCalled()
+      expect(screen.queryByText('Mover sub-elementos también')).not.toBeInTheDocument()
     })
 
     it('a parent with NO same-period children moves immediately — no confirmation at all', () => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'lone-action', title: 'Lone action', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'lone-action', title: 'Lone action', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
       ])
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       act(() => capturedHandlers!.onDragStart({ active: { id: 'lone-action@2026-06-15T00:00:00.000Z' } }))
       const event = {
         active: { id: 'lone-action@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(0) } } },
@@ -636,26 +634,25 @@ describe('ActionsPeriodStream', () => {
       act(() => capturedHandlers!.onDragMove(event))
       act(() => capturedHandlers!.onDragEnd(event))
 
-      expect(upsertPlanningMutate).toHaveBeenCalledTimes(1)
-      expect(screen.queryByText('Mover sub-acciones también')).not.toBeInTheDocument()
+      expect(upsertPlanning).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Mover sub-elementos también')).not.toBeInTheDocument()
     })
 
     it('a grandchild in the same period is included recursively when its own parent is also included', () => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
-        makeAgendaItem({ blockId: 'child-1', title: 'Child one', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
-        makeAgendaItem({ blockId: 'grandchild', title: 'Grandchild', parentId: 'child-1', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
+        makeBlockItem({ blockId: 'parent', title: 'Parent', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'child-1', title: 'Child one', parentId: 'parent', occurrenceAt: '2026-06-15T00:00:01.000Z' }),
+        makeBlockItem({ blockId: 'grandchild', title: 'Grandchild', parentId: 'child-1', occurrenceAt: '2026-06-15T00:00:02.000Z' }),
       ])
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       dragParentToYesterday()
       expect(screen.getByText('Child one')).toBeInTheDocument()
       expect(screen.getByText('Grandchild')).toBeInTheDocument()
 
       fireEvent.click(screen.getByText('Mover también'))
-      expect(upsertPlanningMutate).toHaveBeenCalledTimes(3)
-      expect(upsertPlanningMutate).toHaveBeenCalledWith(
+      expect(upsertPlanning).toHaveBeenCalledTimes(3)
+      expect(upsertPlanning).toHaveBeenCalledWith(
         expect.objectContaining({ blockId: 'grandchild' }),
-        expect.anything(),
       )
     })
   })
@@ -663,10 +660,10 @@ describe('ActionsPeriodStream', () => {
   describe('cross-period: dropping directly onto a row in a DIFFERENT open period', () => {
     beforeEach(() => {
       agendaByDay.set('2026-06-15', [
-        makeAgendaItem({ blockId: 'today-item', title: 'Today item', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'today-item', title: 'Today item', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
       ])
       agendaByDay.set('2026-06-16', [
-        makeAgendaItem({ blockId: 'tomorrow-item', title: 'Tomorrow item', occurrenceAt: '2026-06-16T00:00:00.000Z' }),
+        makeBlockItem({ blockId: 'tomorrow-item', title: 'Tomorrow item', occurrenceAt: '2026-06-16T00:00:00.000Z' }),
       ])
       jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
         const rowId = this.getAttribute?.('data-action-row-id')
@@ -680,9 +677,9 @@ describe('ActionsPeriodStream', () => {
     afterEach(() => jest.restoreAllMocks())
 
     it('re-plans to the target row\'s own period, regardless of which band it was dropped on', () => {
-      render(<ActionsPeriodStream />)
+      render(<BlockPeriodStream adapter={adapter} />)
       // Tomorrow (2026-06-16) is the future anchor — open by default per
-      // ActionsPeriodStream's own window (future=1) and current=false, so
+      // BlockPeriodStream's own window (future=1) and current=false, so
       // it must be opened by clicking its header first — but the whole
       // point here is a drop reaching a row that's already visible in
       // another open period, so open it.
@@ -700,15 +697,14 @@ describe('ActionsPeriodStream', () => {
       act(() => capturedHandlers!.onDragEnd(event))
 
       // stepDate advances from `center` (LOCAL midnight of 2026-06-15,
-      // per ActionsPeriodStream's own hydration-safe initializer — see
+      // per BlockPeriodStream's own hydration-safe initializer — see
       // its file comment), preserving that time-of-day, not shifting to
       // UTC midnight — anchorRun/stepDate are pure date arithmetic with
       // no opinion on what hour a period "starts" at. Local midnight of
       // the 15th, one day forward, is 2026-06-15T22:00:00.000Z in UTC
       // (Europe/Madrid is UTC+2 in June).
-      expect(upsertPlanningMutate).toHaveBeenCalledWith(
+      expect(upsertPlanning).toHaveBeenCalledWith(
         expect.objectContaining({ blockId: 'today-item', scale: 'day', anchor: '2026-06-15T22:00:00.000Z' }),
-        expect.anything(),
       )
     })
   })

@@ -1,0 +1,524 @@
+'use client'
+
+import * as React from 'react'
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  rectIntersection,
+  useSensor,
+  useSensors,
+  type DragStartEvent,
+  type DragMoveEvent,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { ChevronsUp } from 'lucide-react'
+import type { ScaleId } from '@nau/time'
+import { anchorRun } from '@/core/periods/scroll-window'
+import { notify } from '@/core/notifications/notifications-store'
+import { PeriodBlock } from './PeriodBlock'
+import { GroupingColumn, ROW_GAP_PX } from '@/components/actions/GroupingColumn'
+import { superGranularity } from '@/actions/periods'
+import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import {
+  BlockDragProvider,
+  periodRowId,
+  groupRowId,
+  type BlockDragApi,
+  type RegisteredPeriod,
+} from './block-drag-context'
+import type { BlockListItem } from './block-list-item'
+import type { BlockAdapter } from './block-adapter'
+
+/**
+ * The vertical stream of `PeriodBlock`s — generalized 2026-09-16 from
+ * Actions' own `ActionsPeriodStream.tsx` (git history has the full
+ * pre-generalization file, including the extensive design log on why
+ * button-vs-scroll differs by direction, the three-zone centering layout,
+ * etc. — all unchanged by this generalization, only `AgendaItem` →
+ * `BlockListItem` and Actions' own hooks replaced by the `adapter` prop).
+ *
+ * `GroupingColumn` needed NO change — verified by reading it: it already
+ * took only `anchors`/`scale`/`groupScale`/`rowHeights`, no Actions-specific
+ * data, so it's imported as-is from `components/actions/` rather than moved
+ * — moving a file that owns no Actions-specific logic just to relocate it
+ * would be churn with no behavioral point. `PeriodBlock` DOES need to move
+ * here (it renders `BlockListView`, not `ActionsListView` — see its own
+ * file for what changed).
+ *
+ * `upsertPlanning` is now `adapter.upsertPlanning` — the single mutation
+ * this file itself calls directly (`replanOne`, below); every other
+ * mutation flows down into `BlockListView`'s own use of the adapter via
+ * `RegisteredPeriod.reorderWithin`/`nestWithin`, unchanged.
+ */
+export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
+  const scale = useActionsPeriodStore((s) => s.scale)
+  const center = useActionsPeriodStore((s) => s.center)
+  const past = useActionsPeriodStore((s) => s.past)
+  const future = useActionsPeriodStore((s) => s.future)
+  const setPast = useActionsPeriodStore((s) => s.setPast)
+  const setFuture = useActionsPeriodStore((s) => s.setFuture)
+  const navigate = useActionsPeriodStore((s) => s.navigate)
+
+  const anchors = React.useMemo(
+    () => anchorRun(scale, past, future, center),
+    [scale, past, future, center],
+  )
+
+  const groupScale = superGranularity(scale)
+
+  const [rowHeights, setRowHeights] = React.useState<Map<string, number>>(new Map())
+  const rowRefs = React.useRef<Map<string, HTMLDivElement>>(new Map())
+  const setRowRef = React.useCallback((key: string) => (node: HTMLDivElement | null) => {
+    if (node) rowRefs.current.set(key, node)
+    else rowRefs.current.delete(key)
+  }, [])
+
+  const FUTURE_BUTTON_KEY = '__future_button__'
+  const futureButtonRef = React.useRef<HTMLDivElement>(null)
+
+  React.useEffect(() => {
+    if (!groupScale) return
+    const observer = new ResizeObserver((entries) => {
+      setRowHeights((prev) => {
+        const next = new Map(prev)
+        for (const entry of entries) {
+          const key = (entry.target as HTMLElement).dataset.rowKey
+          if (key) next.set(key, entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height)
+        }
+        return next
+      })
+    })
+    for (const node of Array.from(rowRefs.current.values())) observer.observe(node)
+    if (futureButtonRef.current) observer.observe(futureButtonRef.current)
+    return () => observer.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupScale, anchors])
+
+  const topOffsetPx = groupScale ? (rowHeights.get(FUTURE_BUTTON_KEY) ?? 0) + ROW_GAP_PX : 0
+
+  const pureRowHeights = React.useMemo(
+    () => anchors.map((a) => rowHeights.get(a.toISOString()) ?? 0),
+    [anchors, rowHeights],
+  )
+
+  React.useEffect(() => {
+    const scrollRoot = document.querySelector('[data-app-shell-main]') as HTMLElement | null
+    if (!scrollRoot) return
+    const NEAR_BOTTOM_PX = 200
+    const onScroll = () => {
+      const distanceFromBottom = scrollRoot.scrollHeight - scrollRoot.scrollTop - scrollRoot.clientHeight
+      if (distanceFromBottom <= NEAR_BOTTOM_PX) setPast((p) => p + 3)
+    }
+    scrollRoot.addEventListener('scroll', onScroll, { passive: true })
+    onScroll()
+    return () => scrollRoot.removeEventListener('scroll', onScroll)
+  }, [])
+
+  const handleDrillDown = navigate
+
+  // --- Cross-period drag state --------------------------------------------
+
+  const periodsRef = React.useRef<Map<string, RegisteredPeriod>>(new Map())
+
+  const registerPeriod = React.useCallback((period: RegisteredPeriod) => {
+    periodsRef.current.set(period.key, period)
+  }, [])
+  const unregisterPeriod = React.useCallback((key: string) => {
+    periodsRef.current.delete(key)
+  }, [])
+
+  const [dropTarget, setDropTarget] = React.useState<{ overId: string; band: 'above' | 'below' | 'on' } | null>(null)
+  const originalRectsRef = React.useRef<Map<string, DOMRect>>(new Map())
+  const dragOriginRef = React.useRef<{ blockId: string; periodKey: string; forbidden: Set<string> } | null>(null)
+
+  const blockIdOf = (rowId: string) => rowId.split('@')[0]!
+
+  const periodOfRow = (rowId: string): RegisteredPeriod | null => {
+    for (const period of Array.from(periodsRef.current.values())) {
+      if (period.items.some((i) => `${i.blockId}@${i.occurrenceAt}` === rowId)) return period
+    }
+    return null
+  }
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  const [recomputeTick, forceIdsRecompute] = React.useReducer((n: number) => n + 1, 0)
+  const sortableIds = React.useMemo(() => {
+    const rowIds = Array.from(periodsRef.current.values()).flatMap((p) =>
+      p.items.map((i) => `${i.blockId}@${i.occurrenceAt}`),
+    )
+    const headerIds = anchors.map((a) => periodRowId(`${scale}:${toDateKey(a)}`))
+    return [...rowIds, ...headerIds]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchors, scale, recomputeTick])
+
+  const registerPeriodAndRecompute = React.useCallback(
+    (period: RegisteredPeriod) => {
+      registerPeriod(period)
+      forceIdsRecompute()
+    },
+    [registerPeriod],
+  )
+  const unregisterPeriodAndRecompute = React.useCallback(
+    (key: string) => {
+      unregisterPeriod(key)
+      forceIdsRecompute()
+    },
+    [unregisterPeriod],
+  )
+
+  const bandFor = (pointerCenter: number, rect: DOMRect): 'above' | 'below' | 'on' => {
+    const band = rect.height * 0.25
+    if (pointerCenter < rect.top + band) return 'above'
+    if (pointerCenter > rect.bottom - band) return 'below'
+    return 'on'
+  }
+
+  const onDragStart = (event: DragStartEvent) => {
+    const rects = new Map<string, DOMRect>()
+    for (const id of sortableIds) {
+      const node = document.querySelector(`[data-action-row-id="${CSS.escape(id)}"], [data-period-drop-id="${CSS.escape(id)}"]`)
+      if (node) rects.set(id, node.getBoundingClientRect())
+    }
+    originalRectsRef.current = rects
+
+    const activeId = String(event.active.id)
+    const draggedBlockId = blockIdOf(activeId)
+    const home = periodOfRow(activeId)
+    const forbidden = new Set([draggedBlockId])
+    if (home) for (const d of Array.from(home.descendantsOf(draggedBlockId))) forbidden.add(d)
+    dragOriginRef.current = { blockId: draggedBlockId, periodKey: home?.key ?? '', forbidden }
+  }
+
+  const onDragMove = (event: DragMoveEvent) => {
+    const { active, over } = event
+    const origin = dragOriginRef.current
+    if (!over || active.id === over.id || !origin) {
+      setDropTarget(null)
+      return
+    }
+    const overId = String(over.id)
+    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:')
+    if (!isPlainDropTarget && origin.forbidden.has(blockIdOf(overId))) {
+      setDropTarget(null)
+      return
+    }
+
+    const draggedRect = active.rect.current.translated
+    const targetRect = originalRectsRef.current.get(overId)
+    if (!draggedRect || !targetRect) {
+      setDropTarget(null)
+      return
+    }
+
+    if (isPlainDropTarget) {
+      setDropTarget({ overId, band: 'on' })
+      return
+    }
+
+    const pointerCenter = draggedRect.top + draggedRect.height / 2
+    const band = bandFor(pointerCenter, targetRect)
+
+    const targetPeriod = periodOfRow(overId)
+    const samePeriod = targetPeriod && targetPeriod.key === origin.periodKey
+    if (band !== 'on' && samePeriod) {
+      const draggedItem = targetPeriod.items.find((i) => i.blockId === origin.blockId)
+      const targetItem = targetPeriod.items.find((i) => i.blockId === blockIdOf(overId))
+      if (draggedItem && targetItem && draggedItem.done !== targetItem.done) {
+        setDropTarget(null)
+        return
+      }
+    }
+
+    setDropTarget({ overId, band })
+  }
+
+  const sortingStrategy: typeof verticalListSortingStrategy = () => null
+
+  const onDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event
+    const resolvedDropTarget = dropTarget
+    const origin = dragOriginRef.current
+    setDropTarget(null)
+    dragOriginRef.current = null
+    if (!over || active.id === over.id || !resolvedDropTarget || !origin) return
+
+    const overId = String(over.id)
+    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:')
+    if (!isPlainDropTarget && origin.forbidden.has(blockIdOf(overId))) return
+
+    const homePeriod = periodsRef.current.get(origin.periodKey)
+    if (!homePeriod) return
+
+    if (isPlainDropTarget) {
+      const targetKey = overId.startsWith('group:') ? overId.slice('group:'.length) : overId.slice('period:'.length)
+      replan(homePeriod, origin.blockId, targetKey)
+      return
+    }
+
+    const targetPeriod = periodOfRow(overId)
+    if (!targetPeriod) return
+
+    if (targetPeriod.key === origin.periodKey) {
+      reorderOrNestWithin(homePeriod, origin.blockId, blockIdOf(overId), resolvedDropTarget.band)
+      return
+    }
+
+    replan(homePeriod, origin.blockId, targetPeriod.key)
+  }
+
+  const reorderOrNestWithin = (
+    period: RegisteredPeriod,
+    draggedBlockId: string,
+    targetBlockId: string,
+    band: 'above' | 'below' | 'on',
+  ) => {
+    if (band === 'on') {
+      const dragged = period.items.find((i) => i.blockId === draggedBlockId)
+      if (targetBlockId === draggedBlockId || dragged?.parentId === targetBlockId) return
+      period.nestWithin(draggedBlockId, targetBlockId)
+      return
+    }
+
+    const ids = period.items.map((i) => `${i.blockId}@${i.occurrenceAt}`)
+    const rowId = period.items.find((i) => i.blockId === draggedBlockId)
+    const targetRowId = period.items.find((i) => i.blockId === targetBlockId)
+    if (!rowId || !targetRowId) return
+    const from = ids.indexOf(`${rowId.blockId}@${rowId.occurrenceAt}`)
+    const to = ids.indexOf(`${targetRowId.blockId}@${targetRowId.occurrenceAt}`)
+    if (from < 0 || to < 0) return
+
+    const next = [...period.items]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved!)
+    period.setItems(() => next)
+    period.reorderWithin(Array.from(new Set(next.map((i) => i.blockId))))
+  }
+
+  /**
+   * Whether a `BlockListItem` has ITS OWN `Planning` row, as opposed to
+   * inheriting its parent's calendar placement — see this file's Actions-
+   * only ancestor for the full "always true today" rationale (unchanged:
+   * `OccurrencesService.inView` still queries `prisma.planning` exclusively
+   * for every domain, References included since its own `Planning` shipped
+   * 2026-09-16 — a note also always has its own row, same as an
+   * `actions.item`, so this stays `true` unconditionally for both).
+   */
+  function hasOwnPlanning(_item: BlockListItem): boolean {
+    return true
+  }
+
+  const [pendingReplan, setPendingReplan] = React.useState<{
+    originPeriod: RegisteredPeriod
+    blockId: string
+    targetPeriodKey: string
+    ownPlanningChildren: readonly BlockListItem[]
+  } | null>(null)
+
+  function ownPlanningDescendants(originPeriod: RegisteredPeriod, blockId: string): BlockListItem[] {
+    const out: BlockListItem[] = []
+    const directChildren = originPeriod.items.filter((i) => i.parentId === blockId)
+    for (const child of directChildren) {
+      if (!hasOwnPlanning(child)) continue
+      out.push(child)
+      out.push(...ownPlanningDescendants(originPeriod, child.blockId))
+    }
+    return out
+  }
+
+  const replanOne = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
+    const dragged = originPeriod.items.find((i) => i.blockId === blockId)
+    if (!dragged) return
+    const targetPeriod = periodsRef.current.get(targetPeriodKey)
+
+    originPeriod.setItems((prev) => prev.filter((i) => i.blockId !== blockId))
+
+    const [targetScale, targetAnchorIso] = targetPeriod
+      ? [targetPeriod.scale, targetPeriod.anchor.toISOString()]
+      : splitPeriodKey(targetPeriodKey)
+
+    const input = { blockId, scale: targetScale, anchor: targetAnchorIso, recurrence: null }
+    adapter.upsertPlanning(input).catch(() => {
+      originPeriod.setItems((prev) => [...prev, dragged])
+      notify({ tone: 'error', message: 'No se pudo mover a ese período.' })
+    })
+  }
+
+  const replan = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
+    const ownPlanningChildren = ownPlanningDescendants(originPeriod, blockId)
+    if (ownPlanningChildren.length === 0) {
+      replanOne(originPeriod, blockId, targetPeriodKey)
+      return
+    }
+    setPendingReplan({ originPeriod, blockId, targetPeriodKey, ownPlanningChildren })
+  }
+
+  const resolvePendingReplan = (moveChildren: boolean) => {
+    if (!pendingReplan) return
+    const { originPeriod, blockId, targetPeriodKey, ownPlanningChildren } = pendingReplan
+    setPendingReplan(null)
+    replanOne(originPeriod, blockId, targetPeriodKey)
+    if (moveChildren) {
+      for (const child of ownPlanningChildren) {
+        replanOne(originPeriod, child.blockId, targetPeriodKey)
+      }
+    }
+  }
+
+  const dropIndicatorFor = React.useCallback(
+    (rowId: string): 'above' | 'below' | 'on' | null => (dropTarget?.overId === rowId ? dropTarget.band : null),
+    [dropTarget],
+  )
+
+  const dragApi: BlockDragApi = React.useMemo(
+    () => ({
+      registerPeriod: registerPeriodAndRecompute,
+      unregisterPeriod: unregisterPeriodAndRecompute,
+      dropTarget,
+      dropIndicatorFor,
+    }),
+    [registerPeriodAndRecompute, unregisterPeriodAndRecompute, dropTarget, dropIndicatorFor],
+  )
+
+  return (
+    <BlockDragProvider value={dragApi}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={rectIntersection}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
+        <SortableContext items={sortableIds} strategy={sortingStrategy}>
+          {/* Three-zone layout so the existing centered column (middle)
+              never moves when the group column (left) appears — see this
+              file's Actions-only ancestor for the full alignment-math
+              rationale, unchanged. */}
+          <div className="flex">
+            <div className="flex flex-1 justify-end">
+              {groupScale && (
+                <div style={{ marginTop: `${topOffsetPx}px` }}>
+                  <GroupingColumn
+                    anchors={anchors}
+                    scale={scale}
+                    groupScale={groupScale}
+                    rowHeights={pureRowHeights}
+                    onNavigate={handleDrillDown}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="w-full max-w-3xl shrink-0 space-y-3">
+              <div ref={futureButtonRef} className="flex justify-center" data-row-key={FUTURE_BUTTON_KEY}>
+                <button
+                  onClick={() => setFuture((f) => f + 3)}
+                  className="flex items-center gap-1 rounded-md px-3 py-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
+                >
+                  <ChevronsUp className="h-3.5 w-3.5" />
+                  Cargar más
+                </button>
+              </div>
+
+              {anchors.map((anchor) => (
+                <div key={`${scale}:${anchor.toISOString()}`} ref={setRowRef(anchor.toISOString())} data-row-key={anchor.toISOString()}>
+                  <PeriodBlock anchor={anchor} scale={scale} onDrillDown={handleDrillDown} adapter={adapter} />
+                </div>
+              ))}
+
+              <div className="flex justify-center py-2 text-xs text-gray-400">
+                Cargando más…
+              </div>
+            </div>
+
+            <div className="flex-1" aria-hidden />
+          </div>
+        </SortableContext>
+      </DndContext>
+
+      {pendingReplan && (
+        <MoveChildrenConfirm
+          childTitles={pendingReplan.ownPlanningChildren.map((c) => c.title)}
+          onMoveChildren={() => resolvePendingReplan(true)}
+          onMoveOnlyParent={() => resolvePendingReplan(false)}
+          onCancel={() => setPendingReplan(null)}
+        />
+      )}
+    </BlockDragProvider>
+  )
+}
+
+/**
+ * Samuel, 2026-09-08: "considero buen UI/UX si en ese caso el usuario es
+ * consultado si desea mover el planning de las sub-acciones también, así
+ * evitamos hacerle mover manualmente cada una." A plain modal — same
+ * `fixed inset-0 z-50` overlay pattern `BlockEditor.tsx`'s own overlay
+ * mode already uses.
+ */
+function MoveChildrenConfirm({
+  childTitles,
+  onMoveChildren,
+  onMoveOnlyParent,
+  onCancel,
+}: {
+  childTitles: readonly string[]
+  onMoveChildren: () => void
+  onMoveOnlyParent: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[10vh]" onClick={onCancel}>
+      <div
+        className="w-full max-w-sm rounded-lg bg-white p-4 shadow-xl dark:bg-gray-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          Mover sub-elementos también
+        </h2>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          {childTitles.length === 1
+            ? 'Este sub-elemento está planificado para el mismo período:'
+            : `Estos ${childTitles.length} sub-elementos están planificados para el mismo período:`}
+        </p>
+        <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-md border border-gray-100 p-2 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300">
+          {childTitles.map((title, i) => (
+            <li key={i} className="truncate">
+              {title || 'Sin título'}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            onClick={onMoveOnlyParent}
+            className="rounded-md px-3 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+          >
+            Solo este
+          </button>
+          <button
+            onClick={onMoveChildren}
+            className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+          >
+            Mover también
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Same date-key shape as `@/actions/periods`' own `toKey`. */
+function toDateKey(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** Reverses `${scale}:${dateKey}` back into `{scale, anchor}` for a closed header's period key. */
+function splitPeriodKey(key: string): [string, string] {
+  const [scale, dateKey] = key.split(':')
+  return [scale!, `${dateKey}T00:00:00`]
+}

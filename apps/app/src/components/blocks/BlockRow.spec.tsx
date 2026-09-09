@@ -2,8 +2,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { DndContext } from '@dnd-kit/core'
 import { SortableContext } from '@dnd-kit/sortable'
-import { ActionRow } from './ActionRow'
-import type { AgendaItem } from '@/hooks/use-agenda-api'
+import { BlockRow } from './BlockRow'
+import type { BlockListItem } from './block-list-item'
 
 // useSortable needs a real DndContext/SortableContext ancestor — same
 // wrapping AgendaView.tsx uses in production for AgendaRow.
@@ -13,7 +13,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
   </DndContext>
 )
 
-const makeItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
+const makeItem = (overrides: Partial<BlockListItem> = {}): BlockListItem => ({
   blockId: 'action-1',
   type: 'action',
   title: 'Buy milk',
@@ -43,7 +43,7 @@ const makeItem = (overrides: Partial<AgendaItem> = {}): AgendaItem => ({
 
 const noop = () => {}
 
-describe('ActionRow', () => {
+describe('BlockRow', () => {
   beforeEach(() => {
     jest.useFakeTimers()
   })
@@ -54,7 +54,7 @@ describe('ActionRow', () => {
 
   it('renders the title', () => {
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -78,7 +78,7 @@ describe('ActionRow', () => {
   it('a click on the checkmark toggles completion, does not open the menu', () => {
     const onToggleComplete = jest.fn()
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -105,7 +105,7 @@ describe('ActionRow', () => {
   describe('right-click menu — Samuel, 2026-09-15: replaces the checkbox\'s own hold-click ("funciona perfecto, aunque no es intuitivo") with a right-click, positioned at the cursor', () => {
     const renderRow = (handlers: Partial<{ onCancel: () => void; onMoveToTomorrow: () => void; onMoveToThisWeek: () => void; onDelete: () => void }> = {}) =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem()}
           viewScale="day"
           hasChildren={false}
@@ -208,7 +208,7 @@ describe('ActionRow', () => {
 
   it('sub-action toggle is disabled and invisible-styled when there are no children', () => {
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -226,13 +226,13 @@ describe('ActionRow', () => {
       />,
       { wrapper },
     )
-    expect(screen.getByLabelText('Expandir sub-acciones')).toBeDisabled()
+    expect(screen.getByLabelText('Expandir sub-elementos')).toBeDisabled()
   })
 
   it('clicking the sub-action toggle calls onToggleChildrenExpanded when there are children', () => {
     const onToggleChildrenExpanded = jest.fn()
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren
@@ -250,13 +250,13 @@ describe('ActionRow', () => {
       />,
       { wrapper },
     )
-    fireEvent.click(screen.getByLabelText('Expandir sub-acciones'))
+    fireEvent.click(screen.getByLabelText('Expandir sub-elementos'))
     expect(onToggleChildrenExpanded).toHaveBeenCalledTimes(1)
   })
 
   it('shows the sub-item count only when greater than zero', () => {
     const { rerender } = render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -274,12 +274,12 @@ describe('ActionRow', () => {
       />,
       { wrapper },
     )
-    expect(screen.queryByTitle(/sub-acci/)).not.toBeInTheDocument()
+    expect(screen.queryByTitle(/sub-elemento/)).not.toBeInTheDocument()
 
     rerender(
       <DndContext>
         <SortableContext items={['action-1@2026-01-01T00:00:00.000Z']}>
-          <ActionRow
+          <BlockRow
             item={makeItem()}
             viewScale="day"
             hasChildren
@@ -304,7 +304,7 @@ describe('ActionRow', () => {
   it('title uses EditableText in singleLine mode — Enter commits without a modifier', () => {
     const onTitleChange = jest.fn()
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -332,7 +332,7 @@ describe('ActionRow', () => {
   it('double-clicking the row background opens the item in BlockEditor', () => {
     const onOpenInBlockEditor = jest.fn()
     const { container } = render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -357,7 +357,7 @@ describe('ActionRow', () => {
   it('double-clicking the title does not open BlockEditor — title owns its own click', () => {
     const onOpenInBlockEditor = jest.fn()
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -382,7 +382,7 @@ describe('ActionRow', () => {
   it('the arrow icon on the right also opens the item in BlockEditor', () => {
     const onOpenInBlockEditor = jest.fn()
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -406,7 +406,7 @@ describe('ActionRow', () => {
 
   it('the calendar (move to) icon is a disabled placeholder when onMoveTo is not provided', () => {
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -429,7 +429,7 @@ describe('ActionRow', () => {
 
   it('the person (assign) icon is always a disabled placeholder — no backend concept exists', () => {
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -454,7 +454,7 @@ describe('ActionRow', () => {
   describe('level (nesting depth indent)', () => {
     const renderAtLevel = (level: number) =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem()}
           viewScale="day"
           hasChildren={false}
@@ -493,7 +493,7 @@ describe('ActionRow', () => {
 
   it('a done item renders the checkmark filled and the title struck through', () => {
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem({ done: true })}
         viewScale="day"
         hasChildren={false}
@@ -517,7 +517,7 @@ describe('ActionRow', () => {
   describe('dropIndicator', () => {
     const renderWith = (dropIndicator: 'above' | 'below' | 'on' | null) =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem()}
           viewScale="day"
           hasChildren={false}
@@ -562,9 +562,9 @@ describe('ActionRow', () => {
   })
 
   describe('sub-period rollup — Samuel, 2026-09-11: items shown from a finer period must read visually distinct', () => {
-    const renderRow = (itemOverrides: Partial<AgendaItem>, viewScale = 'week') =>
+    const renderRow = (itemOverrides: Partial<BlockListItem>, viewScale = 'week') =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem(itemOverrides)}
           viewScale={viewScale}
           hasChildren={false}
@@ -607,9 +607,9 @@ describe('ActionRow', () => {
   })
 
   describe('overdue/carried/rescheduled indicators — ported from AgendaRow.tsx (Samuel, 2026-09-11: "recupera los indicadores visuales de arrastre y pospuesto que se tiene en AgendaView")', () => {
-    const renderRow = (itemOverrides: Partial<AgendaItem>) =>
+    const renderRow = (itemOverrides: Partial<BlockListItem>) =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem(itemOverrides)}
           viewScale="day"
           hasChildren={false}
@@ -673,9 +673,9 @@ describe('ActionRow', () => {
   })
 
   describe('recurring-item reinforcement — Samuel, 2026-09-14: keep the Repeat-icon indicator ActionsSection.tsx already has, reinforce it with a circle checkmark and a light background tint', () => {
-    const renderRow = (itemOverrides: Partial<AgendaItem>) =>
+    const renderRow = (itemOverrides: Partial<BlockListItem>) =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem(itemOverrides)}
           viewScale="day"
           hasChildren={false}
@@ -714,12 +714,12 @@ describe('ActionRow', () => {
 
     it('a habit shows the Repeat-icon "Hábito" badge, same as ActionsSection.tsx', () => {
       renderRow({ isHabit: true })
-      expect(screen.getByTitle('Hábito')).toBeInTheDocument()
+      expect(screen.getByTitle('Se repite')).toBeInTheDocument()
     })
 
     it('a non-habit shows no "Hábito" badge', () => {
       renderRow({ isHabit: false })
-      expect(screen.queryByTitle('Hábito')).not.toBeInTheDocument()
+      expect(screen.queryByTitle('Se repite')).not.toBeInTheDocument()
     })
 
     it('the habit checkbox\'s aria-label reads "Marcar como hecho", not "...completada"', () => {
@@ -736,7 +736,7 @@ describe('ActionRow', () => {
 
   it('the Play icon placeholder is present, disabled, and points at nau#163 — no behaviour yet, Samuel 2026-09-14', () => {
     render(
-      <ActionRow
+      <BlockRow
         item={makeItem()}
         viewScale="day"
         hasChildren={false}
@@ -760,9 +760,9 @@ describe('ActionRow', () => {
   })
 
   describe('estimate badge — Samuel, 2026-09-14: "recuperar la función de asignar un estimado de tiempo a las acciones"', () => {
-    const renderRow = (itemOverrides: Partial<AgendaItem>, onEstimateChange: (n: number | null) => void = noop) =>
+    const renderRow = (itemOverrides: Partial<BlockListItem>, onEstimateChange: (n: number | null) => void = noop) =>
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem(itemOverrides)}
           viewScale="day"
           hasChildren={false}
@@ -877,7 +877,7 @@ describe('ActionRow', () => {
   describe('"Sin título" is a placeholder, not real content to delete — Samuel, 2026-09-14', () => {
     it('a real "Sin título" server value renders as faded placeholder text, not selectable content', () => {
       const { container } = render(
-        <ActionRow
+        <BlockRow
           item={makeItem({ title: 'Sin título' })}
           viewScale="day"
           hasChildren={false}
@@ -905,7 +905,7 @@ describe('ActionRow', () => {
 
     it('clicking into a "Sin título" item opens an EMPTY editable field — nothing to select and delete first', () => {
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem({ title: 'Sin título' })}
           viewScale="day"
           hasChildren={false}
@@ -931,7 +931,7 @@ describe('ActionRow', () => {
     it('typing a real title from a "Sin título" item and blurring commits only the new text', () => {
       const onTitleChange = jest.fn()
       render(
-        <ActionRow
+        <BlockRow
           item={makeItem({ title: 'Sin título' })}
           viewScale="day"
           hasChildren={false}
@@ -963,7 +963,7 @@ describe('ActionRow', () => {
       // apart either. Not a regression — the ambiguity already existed at
       // the source.
       const { container } = render(
-        <ActionRow
+        <BlockRow
           item={makeItem({ title: 'Sin título' })}
           viewScale="day"
           hasChildren={false}
@@ -986,7 +986,7 @@ describe('ActionRow', () => {
 
     it('a normal, non-"Sin título" title renders as real content — unaffected by this change', () => {
       const { container } = render(
-        <ActionRow
+        <BlockRow
           item={makeItem({ title: 'Comprar leche' })}
           viewScale="day"
           hasChildren={false}

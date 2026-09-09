@@ -6,7 +6,7 @@ import { cn } from '@9nau/ui/lib/utils'
 import type { ScaleId } from '@nau/time'
 import { usePeriodsIn, type ResolvedPeriod } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { groupRowId } from './actions-drag-context'
+import { groupRowId } from '@/components/blocks/block-drag-context'
 
 /**
  * 0.75rem = 12px — must match `PeriodBlock`'s own vertical rhythm exactly
