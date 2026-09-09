@@ -3,6 +3,7 @@ import '@testing-library/jest-dom'
 import { NoteCard } from './NoteCard'
 import { useDashboardStore } from '@/lib/state/dashboard-store'
 import { useUpdateNote, useDeleteNote } from '@/references/use-notes'
+import { useOrder } from '@/gtd/use-gtd'
 import { notify } from '@/core/notifications/notifications-store'
 import { makeBlock } from '@/test/block-fixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -10,6 +11,7 @@ import React from 'react'
 
 jest.mock('@/lib/state/dashboard-store')
 jest.mock('@/references/use-notes')
+jest.mock('@/gtd/use-gtd')
 jest.mock('@/core/notifications/notifications-store', () => ({ notify: jest.fn() }))
 jest.mock('@/lib/state/ui-store', () => ({
   useUiStore: () => null,
@@ -41,6 +43,7 @@ describe('NoteCard', () => {
   const setDraggedItem = jest.fn()
   let mockUpdateNote: jest.Mock
   let mockDeleteNote: jest.Mock
+  let mockOrder: jest.Mock
 
   beforeEach(() => {
     useDashboardStoreMock.mockImplementation((selector) =>
@@ -51,11 +54,13 @@ describe('NoteCard', () => {
     )
     mockUpdateNote = jest.fn()
     mockDeleteNote = jest.fn()
+    mockOrder = jest.fn()
     // Every mutation hook the component reads must return the shape
     // `useMutation` actually produces — `isPending` included — or a click
     // that reads `.isPending` crashes before the assertion under test runs.
     ;(useUpdateNote as jest.Mock).mockReturnValue({ mutate: mockUpdateNote, isPending: false })
     ;(useDeleteNote as jest.Mock).mockReturnValue({ mutate: mockDeleteNote, isPending: false })
+    ;(useOrder as jest.Mock).mockReturnValue({ mutate: mockOrder, isPending: false })
   })
 
   afterEach(() => {
@@ -148,5 +153,60 @@ describe('NoteCard', () => {
     expect(notifyMock).toHaveBeenCalledWith(
       expect.objectContaining({ tone: 'error', action: expect.objectContaining({ label: 'Reintentar' }) }),
     )
+  })
+
+  describe('right-click menu — Samuel, 2026-09-17: "Eliminar y asignar type" en Bandeja', () => {
+    const openMenu = () => {
+      render(<NoteCard note={mockNote} />, { wrapper })
+      fireEvent.contextMenu(screen.getByText('This is a test note.').closest('div[draggable]')!)
+    }
+
+    it('right-click opens a menu with Asignar como Acción/Journal and Eliminar', () => {
+      openMenu()
+      expect(screen.getByText('Asignar como Acción')).toBeInTheDocument()
+      expect(screen.getByText('Asignar como Journal')).toBeInTheDocument()
+      expect(screen.getByText('Eliminar')).toBeInTheDocument()
+    })
+
+    it('"Asignar como Acción" calls useOrder with destination: actions', () => {
+      openMenu()
+      fireEvent.click(screen.getByText('Asignar como Acción'))
+      expect(mockOrder).toHaveBeenCalledWith(
+        { blockId: 'note-1', destination: 'actions', workspaceId: undefined },
+        expect.anything(),
+      )
+    })
+
+    it('"Asignar como Journal" calls useOrder with destination: journal', () => {
+      openMenu()
+      fireEvent.click(screen.getByText('Asignar como Journal'))
+      expect(mockOrder).toHaveBeenCalledWith(
+        { blockId: 'note-1', destination: 'journal', workspaceId: undefined },
+        expect.anything(),
+      )
+    })
+
+    it('a failed "Asignar como Acción" notifies with a retry that re-issues the same order call', () => {
+      openMenu()
+      fireEvent.click(screen.getByText('Asignar como Acción'))
+      const [, callbacks] = mockOrder.mock.calls[0]
+      callbacks.onError()
+      expect(notifyMock).toHaveBeenCalledWith(
+        expect.objectContaining({ tone: 'error', message: 'No se pudo asignar como acción.' }),
+      )
+    })
+
+    it('"Eliminar" from the right-click menu calls deleteNote, same as the on-hover bottom bar', () => {
+      openMenu()
+      fireEvent.click(screen.getByText('Eliminar'))
+      expect(mockDeleteNote).toHaveBeenCalledWith('note-1', expect.anything())
+    })
+
+    it('closes when clicking outside the menu', () => {
+      openMenu()
+      expect(screen.getByText('Eliminar')).toBeInTheDocument()
+      fireEvent.mouseDown(document.body)
+      expect(screen.queryByText('Asignar como Acción')).not.toBeInTheDocument()
+    })
   })
 })

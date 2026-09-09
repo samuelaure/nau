@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { Block, UpdateBlockDto } from '@9nau/types'
 import { cn } from '@9nau/ui/lib/utils'
+import { CheckSquare, BookOpen, Trash2 } from 'lucide-react'
 import { useDashboardStore } from '@/lib/state/dashboard-store'
 import { useUpdateNote, useDeleteNote } from '@/references/use-notes'
+import { useOrder } from '@/gtd/use-gtd'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
 import { BlockBottomBar } from '@/components/editor/BlockBottomBar'
@@ -26,6 +29,26 @@ export function NoteCard({ note }: NoteCardProps) {
   // workspaceId will come from note.workspaceId directly.
   const updateNote = useUpdateNote(activeWorkspaceId)
   const deleteNote = useDeleteNote(activeWorkspaceId)
+  const order = useOrder()
+
+  // Where the right-click menu opens — cursor position, not anchored to
+  // any one control on the card. `null` means closed. Samuel, 2026-09-17:
+  // "quiero agregar un right-click menú en tab Bandeja para Eliminar y
+  // asignar type" — same interaction pattern BlockRow.tsx already
+  // established for Actions/References rows (right-click anywhere on the
+  // row, cursor-anchored menu), applied here for consistency rather than
+  // inventing a second convention for "assign a type to a captured note".
+  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menuPosition) return
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuPosition(null)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [menuPosition])
 
   const handleDragStart = (e: React.DragEvent) => {
     e.dataTransfer.setData('text/plain', note.id)
@@ -42,6 +65,14 @@ export function NoteCard({ note }: NoteCardProps) {
       draggable
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onContextMenu={(e) => {
+        // Whole card is the target, matching BlockRow.tsx's own
+        // right-click convention — not just one control on it.
+        // `preventDefault` stops the browser's own native menu from
+        // appearing underneath, same reasoning that fix needed there.
+        e.preventDefault()
+        setMenuPosition({ x: e.clientX, y: e.clientY })
+      }}
       className={cn(
         'bg-card border rounded-lg shadow-sm cursor-pointer break-inside-avoid group relative flex flex-col',
         draggedItem?.id === note.id ? 'opacity-50' : 'opacity-100'
@@ -117,6 +148,96 @@ export function NoteCard({ note }: NoteCardProps) {
           />
         </div>
       )}
+
+      {/* Right-click menu — Asignar como Acción/Journal, Eliminar. Portaled
+          to document.body, not a sibling here — this card sits inside
+          `NoteGrid`'s own masonry/grid layout, which (like ActionRow.tsx's
+          own dnd-kit transform) is a real risk of becoming a `position:
+          fixed` containing block for descendants; portaling sidesteps that
+          class of bug outright rather than auditing every ancestor's own
+          CSS for a transform. See BlockRow.tsx's own comment for the full
+          root-cause story that first surfaced this. */}
+      {menuPosition &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{ left: menuPosition.x, top: menuPosition.y }}
+            className="fixed z-20 w-48 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+          >
+            {/* "Asignar type" — Samuel, 2026-09-17. GTD's own destination
+                vocabulary (useOrder, gtd.controller.ts's OrderBody):
+                'references' is this note's own current kind, so only
+                'actions'/'journal' are real, distinct destinations to
+                offer here — ordering into the type a note already is
+                would be a no-op with no visible effect. */}
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                order.mutate(
+                  { blockId: note.id, destination: 'actions', workspaceId: activeWorkspaceId ?? undefined },
+                  {
+                    onError: () =>
+                      notify({
+                        tone: 'error',
+                        message: 'No se pudo asignar como acción.',
+                        action: {
+                          label: 'Reintentar',
+                          onClick: () =>
+                            order.mutate({ blockId: note.id, destination: 'actions', workspaceId: activeWorkspaceId ?? undefined }),
+                        },
+                      }),
+                  },
+                )
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              Asignar como Acción
+            </button>
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                order.mutate(
+                  { blockId: note.id, destination: 'journal', workspaceId: activeWorkspaceId ?? undefined },
+                  {
+                    onError: () =>
+                      notify({
+                        tone: 'error',
+                        message: 'No se pudo asignar como entrada de journal.',
+                        action: {
+                          label: 'Reintentar',
+                          onClick: () =>
+                            order.mutate({ blockId: note.id, destination: 'journal', workspaceId: activeWorkspaceId ?? undefined }),
+                        },
+                      }),
+                  },
+                )
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Asignar como Journal
+            </button>
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                deleteNote.mutate(note.id, {
+                  onError: () =>
+                    notify({
+                      tone: 'error',
+                      message: 'No se pudo eliminar.',
+                      action: { label: 'Reintentar', onClick: () => deleteNote.mutate(note.id) },
+                    }),
+                })
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
