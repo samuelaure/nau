@@ -19,11 +19,25 @@ export interface ReferencesKindCapabilities {
 }
 
 /**
- * A note never carries its own plan - a review reminder is a real Actions
- * item referencing the note (`ReviewIntent`, see `review-intent.ts`), never a
- * date stored on the note itself. `schedulable: false` prevents Time's agenda
- * from trying to query the note for dates that actually live in Actions.
- * The note is located via the Actions item's relation, not by its own schedule.
+ * `schedulable: true` (flipped from `false`, 2026-09-16 —
+ * tmp/flows/planning-scheduling-modal.md, "DECIDIDO Y CORREGIDO"). The
+ * original `false` assumed declaring this would break Time's agenda by
+ * making it expect a dates COLUMN on the note itself — not true against the
+ * `Planning` model that actually shipped: `Planning.blockId @unique` is a
+ * satellite row keyed by FK, not a column on `Block`, so any kind can have
+ * one just by existing. That fear fit the older `Schedule` model (abandoned,
+ * nau#93), not this one. A simple active note (not elevated — see
+ * `review-intent.ts`) now carries its own `Planning` directly, exactly like
+ * `actions.item` does — `AgendaService.schedulableTypes()` already asks the
+ * kind registry `withCapability('schedulable')` rather than holding a
+ * hardcoded type list, so this one flip is the entire wiring change; no
+ * caller of the agenda needed to change.
+ *
+ * `ReviewIntent`/the aggregate "Review references" is NOT retired by this —
+ * see `review-intent.ts`'s own updated comment. It re-scopes to only the
+ * elevated case and the aggregate item itself, which still need a real
+ * satellite `actions.item` because the point of elevating IS asking for a
+ * visible row in Actions.
  *
  * `nestable: true` because a note may belong to a `Collection`, using the
  * same block tree every other nestable kind uses — References does not
@@ -31,7 +45,7 @@ export interface ReferencesKindCapabilities {
  * captures notes today and will keep doing so through its own rebuild.
  */
 export const REFERENCES_NOTE_CAPABILITIES: ReferencesKindCapabilities = {
-  schedulable: false,
+  schedulable: true,
   taggable: true,
   syncable: true,
   nestable: true,

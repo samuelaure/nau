@@ -1,4 +1,4 @@
-import { applyNoteEdit, buildNewNote, clearSuggestion, InvalidNoteError } from './note';
+import { applyNoteEdit, buildNewNote, clearSuggestion, elevate, unelevate, InvalidNoteError } from './note';
 
 describe('buildNewNote', () => {
   it('accepts a plain one-liner with no title and no attachments', () => {
@@ -68,5 +68,44 @@ describe('clearSuggestion', () => {
     expect(ordered.suggestedType).toBeNull();
     // Nothing else changes.
     expect(ordered.content).toBe('x');
+  });
+});
+
+describe('elevate', () => {
+  const simple = buildNewNote({ content: 'artículo interesante' });
+
+  it('points reviewActionItemId at the satellite item', () => {
+    const elevated = elevate(simple, 'action-1');
+    expect(elevated.reviewActionItemId).toBe('action-1');
+  });
+
+  it('is a no-op re-write when called again with the SAME actionItemId', () => {
+    const once = elevate(simple, 'action-1');
+    const twice = elevate(once, 'action-1');
+    expect(twice.reviewActionItemId).toBe('action-1');
+  });
+
+  it('refuses to re-point an already-elevated note at a DIFFERENT item — de-elevate first', () => {
+    const once = elevate(simple, 'action-1');
+    expect(() => elevate(once, 'action-2')).toThrow(InvalidNoteError);
+  });
+
+  it('leaves content/title untouched', () => {
+    const elevated = elevate(simple, 'action-1');
+    expect(elevated.content).toBe('artículo interesante');
+  });
+});
+
+describe('unelevate', () => {
+  it('clears reviewActionItemId, returning the note to a simple active note', () => {
+    const simple = buildNewNote({ content: 'x' });
+    const elevated = elevate(simple, 'action-1');
+    const backToSimple = unelevate(elevated);
+    expect(backToSimple.reviewActionItemId).toBeNull();
+  });
+
+  it('is a no-op on a note that was never elevated', () => {
+    const simple = buildNewNote({ content: 'x' });
+    expect(unelevate(simple).reviewActionItemId).toBeNull();
   });
 });

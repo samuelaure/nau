@@ -11,20 +11,30 @@ import type { Outcome } from '../../core/contract';
  * `review-intent.ts` already specifies rather than guessed, so it converges
  * quickly the way `(GTD)·(Actions)` and `(GTD)·(Journal)` already did.
  *
- * What this relation is for, per `tmp/references-blueprint.md` §3.1:
+ * **Re-scoped 2026-09-16** alongside `review-intent.ts` — read that file's
+ * header first: a simple active note now carries `Planning` directly
+ * (`REFERENCES_NOTE_CAPABILITIES.schedulable: true`) and never becomes a
+ * `ReviewIntent`; only an elevated note still does. What this relation is
+ * for, per `tmp/references-blueprint.md` §3.1 (unaffected by the rescope for
+ * the first two points):
  *   - owning the aggregate "Revisar referencias" item — an ordinary
  *     `actions.item` (a habit, recurring per whatever cadence References
  *     asks for), created and possessed by Actions, never a fifth shape
  *     alongside action/habit/project/routine;
- *   - owning each *elevated* review's own individual item, when a note's
- *     `ReviewIntent.elevated` is true — again an ordinary `actions.item`,
+ *   - owning each *elevated* review's own individual item, when a note is
+ *     elevated (`ReviewIntent.elevated`, now always `true` for any
+ *     `ReviewIntent` that exists at all — a non-elevated note has none any
+ *     more, see `review-intent.ts`) — again an ordinary `actions.item`,
  *     nothing about elevation changes what kind of thing it is;
- *   - answering `isOverdue(actionItemId)`, the one question
- *     `hasPendingReviews` needs from this side and cannot compute itself —
- *     it is Time's question about the plan behind an item, mediated through
- *     `core/attention.ts`'s `claimsAttention`, which is exactly what that
- *     function already exists to answer, just not yet exposed past this
- *     package's own boundary.
+ *   - answering `isOverdue(actionItemId)` for an ELEVATED note's own item —
+ *     the simple-note case no longer routes through this at all, since
+ *     `apps/api`'s `ReferencesService.hasPendingReviewAggregate` now queries
+ *     `Planning` directly (see `packages/references/src/relations/actions/
+ *     contract.ts`'s own updated "open question 3"). This function is still
+ *     real and needed for the elevated case: Time's question about the plan
+ *     behind an item, mediated through `core/attention.ts`'s
+ *     `claimsAttention`, which is exactly what that function already exists
+ *     to answer, just not yet exposed past this package's own boundary.
  */
 
 /**

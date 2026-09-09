@@ -1,7 +1,7 @@
 import { ReferencesService } from './references.service';
+import { Prisma } from '@prisma/client';
 import type { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
 import type { SubstrateService } from '../core/substrate/substrate.service';
-import type { ReviewIntent } from '@nau/references';
 
 const noteBlock = (over: Record<string, unknown> = {}) => ({
   id: 'note-1',
@@ -131,29 +131,62 @@ describe('ReferencesService.orderIntoReferences', () => {
 });
 
 describe('ReferencesService.hasPendingReviewAggregate', () => {
-  const intent = (over: Partial<ReviewIntent> = {}): ReviewIntent => ({
-    noteId: 'note-1',
-    actionItemId: 'action-1',
-    elevated: false,
-    ...over,
+  // Queries Block.count directly (same shape AgendaService.carriedInto
+  // already uses for overdue one-offs) rather than delegating to a
+  // caller-supplied isOverdue — nau#120's open question 3 is resolved now
+  // that Planning/AgendaService are real (see this method's own comment).
+  let count: jest.Mock;
+  let forUser: jest.Mock;
+  let service: ReferencesService;
+
+  beforeEach(() => {
+    count = jest.fn();
+    forUser = jest.fn().mockResolvedValue({ block: { count } });
+    const scoped = { forUser } as unknown as ScopedPrismaService;
+    service = new ReferencesService(scoped, {} as unknown as SubstrateService);
   });
 
-  // Pure delegation to @nau/references' own hasPendingReviews — no Time
-  // resolution happens inside this method (nau#120's open question 3: the
-  // caller supplies isOverdue, this method never resolves it itself).
-  const service = new ReferencesService({} as never, {} as never);
-
-  it('is false with no intents at all', () => {
-    expect(service.hasPendingReviewAggregate([], () => true)).toBe(false);
+  it('is false when no simple active note is overdue', async () => {
+    count.mockResolvedValue(0);
+    expect(await service.hasPendingReviewAggregate('u-1', 'ws-1')).toBe(false);
   });
 
-  it('is true when a non-elevated intent is overdue', () => {
-    const intents = [intent({ actionItemId: 'a' })];
-    expect(service.hasPendingReviewAggregate(intents, (id) => id === 'a')).toBe(true);
+  it('is true when at least one simple active note is overdue', async () => {
+    count.mockResolvedValue(1);
+    expect(await service.hasPendingReviewAggregate('u-1', 'ws-1')).toBe(true);
   });
 
-  it('is false when the only overdue intent is elevated', () => {
-    const intents = [intent({ actionItemId: 'a', elevated: true })];
-    expect(service.hasPendingReviewAggregate(intents, (id) => id === 'a')).toBe(false);
+  it('queries only references.note, undeleted, not marked done, with an overdue one-off Planning', async () => {
+    count.mockResolvedValue(0);
+    await service.hasPendingReviewAggregate('u-1', 'ws-1');
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        type: 'references.note',
+        deletedAt: null,
+        OR: [
+          { properties: { path: ['status'], equals: Prisma.AnyNull } },
+          { properties: { path: ['status'], not: 'done' } },
+        ],
+        planning: { is: { recurrence: null, to: { lte: expect.any(Date) } } },
+      },
+    });
+  });
+
+  it('excludes a note already marked done — real bug found live 2026-09-16: without this, a reviewed note stayed "overdue" forever and the aggregate never auto-completed', async () => {
+    // This is a documentation test for the WHERE shape above — the actual
+    // exclusion happens in Postgres, not in this mocked `count`, so this
+    // repeats the shape assertion with a comment pointing at why the OR
+    // clause exists at all rather than re-deriving intent from the query
+    // alone. See `hasPendingReviewAggregate`'s own doc comment for the full
+    // live-verification story (a note with `properties.status: 'done'` kept
+    // counting as pending with a naive `not: 'done'` clause alone, because
+    // Postgres JSON `not` against an ABSENT key is not "not equal" the way
+    // it is for a present value — the `equals: Prisma.AnyNull` branch is
+    // what restores "never touched by setCompletion" as pending too).
+    count.mockResolvedValue(0);
+    await service.hasPendingReviewAggregate('u-1', 'ws-1');
+    const where = count.mock.calls[0]![0].where;
+    expect(where.OR).toContainEqual({ properties: { path: ['status'], not: 'done' } });
+    expect(where.OR).toContainEqual({ properties: { path: ['status'], equals: Prisma.AnyNull } });
   });
 });

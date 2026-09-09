@@ -34,10 +34,14 @@ export const referencesNoteKind: BlockKind<NoteProperties> = {
    * filter fields, per `tmp/references-blueprint.md` §4.
    *
    * `nextReviewAt` is deliberately absent, even though the 968 migrated
-   * `CAPTURE_POST` rows once carried it (nau#77): a note holds no schedule
-   * of its own (`@nau/references`' `review-intent.ts`) — the date lives on
-   * the referenced Actions item's own `Planning`, which is where
-   * `api-actions` projects it.
+   * `CAPTURE_POST` rows once carried it (nau#77): a note's review date lives
+   * in `Planning` (satellite table, keyed by `blockId`), same as any other
+   * schedulable block — never projected onto `Block.properties` here. A
+   * SIMPLE active note now owns that `Planning` directly (see
+   * `REFERENCES_NOTE_CAPABILITIES`'s own comment, `@nau/references`); only
+   * an ELEVATED note's review still routes through a satellite `actions.item`
+   * (`@nau/references`' `review-intent.ts`), because elevating is what asks
+   * for a visible row in Actions.
    */
   projections: [{ property: 'title', type: 'text' }],
 };

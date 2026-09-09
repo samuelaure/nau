@@ -19,8 +19,10 @@ describe('References registers against the core registry', () => {
     expect(registry.ownedBy('references').map((k) => k.id)).toEqual([REFERENCES_NOTE_KIND]);
   });
 
-  it('does not declare the kind schedulable — a review reminder is a real Actions item, never a date on the note', () => {
-    expect(registry.withCapability('schedulable').map((k) => k.id)).toEqual([]);
+  it('declares the kind schedulable — a simple active note carries its own Planning directly (flipped 2026-09-16, see capabilities.ts)', () => {
+    expect(registry.withCapability('schedulable').map((k) => k.id)).toEqual([
+      REFERENCES_NOTE_KIND,
+    ]);
   });
 
   it('declares the kind syncable — nau-mobile captures notes today', () => {

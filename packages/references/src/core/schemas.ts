@@ -58,6 +58,24 @@ export const NoteSchema = z
      * present only while it is still in transit.
      */
     suggestedType: z.string().nullable().default(null),
+    /**
+     * The Actions item this note's review is elevated to, or `null` for a
+     * simple active note (one with `Planning` directly on its own block —
+     * `REFERENCES_NOTE_CAPABILITIES.schedulable: true`). `elevated` itself
+     * is never a stored boolean — it is `reviewActionItemId !== null`,
+     * exactly the same discipline Actions already applies to `isHabit`
+     * (derived from `Boolean(planning.recurrence)`, never a stored field):
+     * storing both the flag and the reference would let them disagree with
+     * each other, which is exactly the class of state the global rules
+     * prohibit.
+     *
+     * Set only through the elevate/de-elevate act (References' relation
+     * with Actions, `packages/references/src/relations/actions/`), never
+     * hand-edited elsewhere — it names the satellite `actions.item` that
+     * owns THIS review's own plan and completion history once elevated,
+     * per `review-intent.ts`'s own `ReviewIntent`.
+     */
+    reviewActionItemId: z.string().nullable().default(null),
   })
   .passthrough();
 

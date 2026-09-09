@@ -85,6 +85,42 @@ export function clearSuggestion(current: NoteProperties): NoteProperties {
   return parse({ ...current, suggestedType: null });
 }
 
+/**
+ * Elevates a note's review — points `reviewActionItemId` at the satellite
+ * `actions.item` the persistence layer (References' relation with Actions,
+ * `relations/actions/`) already created for this specific review. This
+ * function only writes the reference; creating the `actions.item` itself
+ * and its own `Planning`/`ReviewIntent` is the relation's job, same split
+ * `review-intent.ts`'s file header describes — `core/` has no persistence to
+ * perform that with.
+ *
+ * Elevating a note that is ALREADY elevated (a second call with a different
+ * `actionItemId`) is deliberately rejected rather than silently overwritten
+ * — the caller almost certainly meant "read the existing one", and silently
+ * orphaning the first satellite item (still real, still holding whatever
+ * completion history it accumulated) would be a real, surprising data loss.
+ */
+export function elevate(current: NoteProperties, actionItemId: string): NoteProperties {
+  if (current.reviewActionItemId && current.reviewActionItemId !== actionItemId) {
+    throw new InvalidNoteError(
+      `note is already elevated to ${current.reviewActionItemId} — de-elevate first`,
+    );
+  }
+  return parse({ ...current, reviewActionItemId: actionItemId });
+}
+
+/**
+ * De-elevates a note — clears `reviewActionItemId`, returning it to a simple
+ * active note (its own direct `Planning`, set separately by the caller; this
+ * function does not touch `Planning` at all, only the note's own properties).
+ * What happens to the satellite `actions.item` this note used to point at
+ * (delete it? leave it orphaned as history?) is the relation's decision, not
+ * this function's — same split as `elevate` above.
+ */
+export function unelevate(current: NoteProperties): NoteProperties {
+  return parse({ ...current, reviewActionItemId: null });
+}
+
 function parse(candidate: unknown): NoteProperties {
   const result = NoteSchema.safeParse(candidate);
   if (!result.success) {
