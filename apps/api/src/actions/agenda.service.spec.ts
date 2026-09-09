@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AgendaService } from './agenda.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
@@ -89,6 +90,7 @@ describe('AgendaService — meaning on top of Time', () => {
   let events: jest.Mocked<BlockEventsService>;
   let inView: jest.Mock;
   let resolveContext: jest.Mock;
+  let emit: jest.Mock;
 
   beforeEach(async () => {
     blockFindMany = jest.fn().mockResolvedValue([]);
@@ -96,6 +98,7 @@ describe('AgendaService — meaning on top of Time', () => {
     planningFindUnique = jest.fn().mockResolvedValue({ recurrence: null });
     inView = jest.fn().mockResolvedValue([]);
     resolveContext = jest.fn().mockResolvedValue({ timezone: 'UTC', config: { firstDayOfWeek: 1 } });
+    emit = jest.fn();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -119,7 +122,7 @@ describe('AgendaService — meaning on top of Time', () => {
           provide: ScopedPrismaService,
           useValue: {
             assertMembership: jest.fn(),
-            assertBlockAccess: jest.fn().mockResolvedValue({ id: 'b1', workspaceId: 'ws-1' }),
+            assertBlockAccess: jest.fn().mockResolvedValue({ id: 'b1', type: 'action', workspaceId: 'ws-1' }),
           },
         },
         { provide: BlockEventsService, useValue: { record: jest.fn() } },
@@ -150,6 +153,13 @@ describe('AgendaService — meaning on top of Time', () => {
           provide: KindRegistryService,
           useValue: { withCapability: () => [{ id: 'action' }, { id: 'habit' }] },
         },
+        // References' ReviewAggregateService listens for the event
+        // setCompletion emits (nau, 2026-09-16 — see that method's own
+        // comment on why a hook replaced a rejected cron) — this file
+        // never asserts on the listener's own behavior (that's
+        // review-aggregate.service.spec.ts's job), only that the emit
+        // itself fires with the right shape.
+        { provide: EventEmitter2, useValue: { emit } },
       ],
     }).compile();
 
@@ -377,6 +387,34 @@ describe('AgendaService — meaning on top of Time', () => {
       });
 
       expect(blocks.update).not.toHaveBeenCalled();
+    });
+
+    it('emits occurrence.completed with the block\'s own type/workspace — the hook References\' aggregate auto-completion listens for (nau, 2026-09-16)', async () => {
+      await service.setCompletion({
+        userId: 'u1',
+        blockId: 'b1',
+        occurrenceAt: '2026-08-17T08:00:00.000Z',
+        done: true,
+      });
+
+      expect(emit).toHaveBeenCalledWith('occurrence.completed', {
+        userId: 'u1',
+        workspaceId: 'ws-1',
+        blockId: 'b1',
+        blockType: 'action',
+        done: true,
+      });
+    });
+
+    it('still emits on un-completing (done: false) — the listener itself is what decides done:false is a no-op', async () => {
+      await service.setCompletion({
+        userId: 'u1',
+        blockId: 'b1',
+        occurrenceAt: '2026-08-17T08:00:00.000Z',
+        done: false,
+      });
+
+      expect(emit).toHaveBeenCalledWith('occurrence.completed', expect.objectContaining({ done: false }));
     });
   });
 

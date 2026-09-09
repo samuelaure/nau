@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
@@ -112,6 +113,7 @@ export class AgendaService {
     private readonly time: WorkspaceTimeService,
     private readonly occurrences: OccurrencesService,
     private readonly kinds: KindRegistryService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   /**
@@ -626,6 +628,23 @@ export class AgendaService {
         properties: { status: params.done ? 'done' : 'todo' },
       });
     }
+
+    // Generic, domain-agnostic fact — this class does not know References
+    // exists (`boundaries.spec.ts`'s "no domain module names another"
+    // rule), so it announces WHAT happened, never why anyone would care.
+    // `ReviewAggregateService.onOccurrenceCompleted` (`references/`) is the
+    // one listener today, using this to auto-complete "Revisar referencias"
+    // instantly instead of on a poll — see that class's own comment on why
+    // a cron was considered and rejected. `workspaceId` is asserted
+    // non-null by `assertBlockAccess` in practice (nau#67 will tighten the
+    // schema; the census already confirmed every real row has one).
+    this.eventEmitter.emit('occurrence.completed', {
+      userId: params.userId,
+      workspaceId: block.workspaceId as string,
+      blockId: params.blockId,
+      blockType: block.type,
+      done: params.done,
+    });
 
     return { success: true };
   }

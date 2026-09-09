@@ -277,6 +277,49 @@ export class OccurrencesService {
   }
 
   /**
+   * The single occurrence a specific block owes right now — the missing
+   * piece `references/review-aggregate.service.ts`'s `complete()` needed
+   * (nau, 2026-09-16 — found live, Playwright): completing a recurring
+   * block requires recording the event against the EXACT `occurrenceAt` the
+   * rule predicts for the period containing `now`, per
+   * `AgendaService.setCompletion`'s own `completionKey` (`blockId@ISO
+   * instant`, exact match required) — `new Date()` almost never lands on
+   * that instant, so a caller with no access to a resolved occurrence could
+   * write a real event that no read path (`historyFor`'s own
+   * `completionKey` lookup) would ever recognize as completing anything.
+   * `inView` (above) solves the same problem for a whole view's worth of
+   * blocks at once; this is the one-block version, so a caller that only
+   * has a single `blockId` doesn't pay for resolving the entire workspace
+   * just to find its own row in the result.
+   *
+   * `scale: 'day'` — the aggregate (today's only real caller) is planned at
+   * day scale; a future caller planned at a coarser scale would need this
+   * parameterized, not assumed, so revisit if one shows up.
+   */
+  async occurrenceAtNow(blockId: string, workspaceId: string, now = new Date()): Promise<Date | null> {
+    const planning = await this.prisma.planning.findFirst({
+      where: { blockId, block: { workspaceId, deletedAt: null } },
+      include: { overrides: true },
+    });
+    if (!planning) return null;
+
+    const ctx = await this.time.resolveContext(workspaceId, planning.system, now);
+    const system = this.time.registry_().find(planning.system);
+    if (!system) return null;
+
+    if (!planning.recurrence) {
+      const [occurrence] = this.singleOccurrence(planning);
+      return occurrence?.at ?? null;
+    }
+
+    const todayPeriod = system.periodAt('day', now, ctx);
+    if (!todayPeriod) return null;
+
+    const occurrences = this.expand(planning, todayPeriod.interval, ctx, undefined);
+    return occurrences[0]?.at ?? null;
+  }
+
+  /**
    * The one occurrence of a block that does not repeat.
    *
    * Overrides apply here exactly as they do to a rule. Skipping a one-off is a

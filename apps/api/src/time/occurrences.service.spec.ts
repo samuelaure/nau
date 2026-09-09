@@ -271,3 +271,63 @@ describe('OccurrencesService.inView — the DB query itself (nau#161)', () => {
     expect(result[0]!.blockId).toBe('old-habit');
   });
 });
+
+describe('OccurrencesService.occurrenceAtNow', () => {
+  let service: OccurrencesService;
+  let planningFindFirst: jest.Mock;
+
+  beforeEach(async () => {
+    planningFindFirst = jest.fn().mockResolvedValue(null);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OccurrencesService,
+        { provide: PrismaService, useValue: { planning: { findFirst: planningFindFirst } } },
+        {
+          provide: WorkspaceTimeService,
+          useValue: {
+            resolveContext: jest.fn().mockResolvedValue({ timezone: 'UTC', config: { firstDayOfWeek: 1 } }),
+            registry_: () => new SystemRegistry([gregorian]),
+          },
+        },
+      ],
+    }).compile();
+
+    service = module.get(OccurrencesService);
+  });
+
+  it('returns null when the block has no Planning at all', async () => {
+    const result = await service.occurrenceAtNow('b1', 'ws-1', new Date('2026-09-16T12:00:00.000Z'));
+    expect(result).toBeNull();
+  });
+
+  it('resolves the day\'s own occurrence for a recurring block — the real bug found live: `new Date()` never matched the completionKey a recurring plan actually predicts', async () => {
+    planningFindFirst.mockResolvedValue(
+      dayPlanning({ id: 'habit-1', from: '2026-09-10T00:00:00.000Z', recurrence: 'FREQ=DAILY' }),
+    );
+
+    const now = new Date('2026-09-16T14:00:00.000Z');
+    const result = await service.occurrenceAtNow('habit-1', 'ws-1', now);
+
+    // The occurrence for the day CONTAINING `now` — 2026-09-16, at the
+    // recurring rule's own anchor time (midnight UTC, from the fixture's
+    // `from`), never the wall-clock instant `now` itself.
+    expect(result).not.toBeNull();
+    expect(result!.toISOString().slice(0, 10)).toBe('2026-09-16');
+  });
+
+  it('resolves the single anchor for a one-off (non-recurring) block, regardless of `now`', async () => {
+    planningFindFirst.mockResolvedValue(dayPlanning({ id: 'action-1', from: '2026-09-07T09:00:00.000Z', recurrence: null }));
+
+    const result = await service.occurrenceAtNow('action-1', 'ws-1', new Date('2026-09-16T14:00:00.000Z'));
+    expect(result?.toISOString()).toBe('2026-09-07T09:00:00.000Z');
+  });
+
+  it('scopes the Planning lookup to the given block and workspace, excluding a deleted block', async () => {
+    await service.occurrenceAtNow('b1', 'ws-1', new Date('2026-09-16T12:00:00.000Z'));
+    expect(planningFindFirst).toHaveBeenCalledWith({
+      where: { blockId: 'b1', block: { workspaceId: 'ws-1', deletedAt: null } },
+      include: { overrides: true },
+    });
+  });
+});
