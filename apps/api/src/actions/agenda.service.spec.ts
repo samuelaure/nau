@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Prisma } from '@prisma/client';
 import { AgendaService } from './agenda.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
@@ -642,6 +643,79 @@ describe('AgendaService — meaning on top of Time', () => {
           where: expect.objectContaining({ planning: { is: null } }),
         }),
       );
+    });
+
+    // Real bug found live 2026-09-20 while wiring References into this
+    // same list (point D, "bandeja de referencias" — see PlanningService's
+    // own removePlanning for the sibling bug this session found in the
+    // same feature). A `references.note` has no `status` key in its
+    // properties AT ALL until `setCompletion` first touches it — a plain
+    // `{ path: ['status'], not: 'done' }` filter EXCLUDES a row where the
+    // path doesn't exist (Postgres JSON path lookup on a missing key is
+    // SQL NULL, which fails a `not` comparison), so every never-touched
+    // References note silently vanished from `/agenda/next`. This can only
+    // be caught by asserting the actual WHERE shape passed to Prisma (a
+    // mocked `blockFindMany` returns whatever it's told regardless of the
+    // filter, same reason the test above already asserts on `where`, not
+    // just on `result.items`) — `references.service.ts`'s own
+    // `hasPendingReviewAggregate` hit and fixed this identical bug
+    // 2026-09-16 (its own comment has the full story); this pins the twin
+    // fix for the query that never got it.
+    it('the status filter also allows the key being ABSENT, not just present-and-not-done/cancelled — a References note has no status key until setCompletion first touches it', async () => {
+      blockFindMany.mockResolvedValue([]);
+
+      await service.nextActions({ userId: 'u1', workspaceId: 'ws-1' });
+
+      expect(blockFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: [
+              {
+                OR: [
+                  { properties: { path: ['status'], equals: Prisma.AnyNull } },
+                  { properties: { path: ['status'], not: 'done' } },
+                ],
+              },
+              {
+                OR: [
+                  { properties: { path: ['status'], equals: Prisma.AnyNull } },
+                  { properties: { path: ['status'], not: 'cancelled' } },
+                ],
+              },
+            ],
+          }),
+        }),
+      );
+    });
+
+    // Real bug found live 2026-09-20, same session as the status-filter fix
+    // above: a `references.note`'s own fields are `title`/`content` (per
+    // `NoteProperties`), never Actions' `text`/`name` — every reference
+    // note reaching this list showed as the `'Sin título'` placeholder
+    // instead of its real content, confirmed live via /agenda/next before
+    // this fix (every item came back `"title": "Sin título"`).
+    it('falls back through title then content for a block with neither text nor name — a references.note has no text/name field at all', async () => {
+      blockFindMany.mockResolvedValue([
+        {
+          id: 'note-1',
+          type: 'references.note',
+          parentId: null,
+          properties: { title: null, content: 'Revisar el contrato de alquiler' },
+          createdAt: new Date('2026-08-10T10:00:00.000Z'),
+        },
+        {
+          id: 'note-2',
+          type: 'references.note',
+          parentId: null,
+          properties: { title: 'Un título real', content: 'cuerpo ignorado cuando hay título' },
+          createdAt: new Date('2026-08-10T10:00:00.000Z'),
+        },
+      ]);
+
+      const result = await service.nextActions({ userId: 'u1', workspaceId: 'ws-1' });
+
+      expect(result.items[0]!.title).toBe('Revisar el contrato de alquiler');
+      expect(result.items[1]!.title).toBe('Un título real');
     });
 
     // Real gap found 2026-09-18, Samuel: "las capturas que muevo a un type

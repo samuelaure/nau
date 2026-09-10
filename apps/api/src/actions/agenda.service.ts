@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
@@ -93,6 +94,32 @@ export interface AgendaItem {
    * recurring block collapsed under `includeSubPeriods: false`.
    */
   occurrenceCount: number;
+}
+
+/**
+ * The row's own display title, whatever kind of block it came from.
+ *
+ * Real bug found live 2026-09-20 while wiring `references.note` into this
+ * shared agenda (point D, "bandeja de referencias"): every row title used
+ * to read only `props.text`/`props.name` — Actions' own field names — so a
+ * References note (whose own fields are `title`/`content`, per
+ * `NoteProperties`) always fell through to the `'Sin título'` placeholder,
+ * in BOTH `collect` (the period views, already shipped) and `nextActions`
+ * (the bandeja). `title`/`content` added here, not a References-specific
+ * branch: any future schedulable kind with yet another field name hits the
+ * same fallback chain rather than needing its own case added to two call
+ * sites. `title` checked before `content` — a note WITH a real title
+ * should show that, not its raw body; `content` is the fallback for the
+ * common case (most captured notes are body-only, `title: null`).
+ */
+function agendaItemTitle(props: Record<string, unknown>): string {
+  return (
+    (props.text as string) ||
+    (props.name as string) ||
+    (props.title as string) ||
+    (props.content as string) ||
+    'Sin título'
+  );
 }
 
 /**
@@ -292,9 +319,35 @@ export class AgendaService {
         // Resolved either way — done or cancelled — is not a next action
         // waiting to be placed; it has already been attended to. An item left
         // filtered only on 'done' would show a cancelled one as still pending.
+        //
+        // Each clause also allows "the key is absent" — real bug found
+        // live 2026-09-20 while wiring `references.note` into this same
+        // list (point D, "bandeja de referencias"): a References note has
+        // no `status` key in its properties AT ALL until `setCompletion`
+        // first touches it (`NoteProperties`'s own schema never declares
+        // one; `.passthrough()` just lets Actions' status mirror ride
+        // along when it happens). `path: ['status'], not: 'done'` ALONE
+        // excludes a row where the path doesn't exist (Postgres JSON path
+        // lookup on a missing key is SQL NULL, and NULL fails a `not`
+        // comparison rather than passing it) — so every never-touched
+        // References note silently vanished from `/agenda/next`, never
+        // reaching `PendingActionsSection`. `references.service.ts`'s own
+        // `hasPendingReviewAggregate` already hit and fixed this identical
+        // bug 2026-09-16 (see its own comment for the full story); this is
+        // the twin fix for the query that never got it.
         AND: [
-          { properties: { path: ['status'], not: 'done' } },
-          { properties: { path: ['status'], not: 'cancelled' } },
+          {
+            OR: [
+              { properties: { path: ['status'], equals: Prisma.AnyNull } },
+              { properties: { path: ['status'], not: 'done' } },
+            ],
+          },
+          {
+            OR: [
+              { properties: { path: ['status'], equals: Prisma.AnyNull } },
+              { properties: { path: ['status'], not: 'cancelled' } },
+            ],
+          },
         ],
       },
       orderBy: { createdAt: 'desc' },
@@ -307,7 +360,7 @@ export class AgendaService {
         return {
           blockId: block.id,
           type: block.type,
-          title: (props.text as string) || (props.name as string) || 'Sin título',
+          title: agendaItemTitle(props),
           occurrenceAt: shownAt,
           effectiveAt: shownAt,
           moved: false,
@@ -452,7 +505,7 @@ export class AgendaService {
     return {
       blockId: block.id,
       type: block.type,
-      title: (props['text'] as string) || (props['name'] as string) || 'Sin título',
+      title: agendaItemTitle(props),
       occurrenceAt: occurrence.occurrenceAt.toISOString(),
       effectiveAt: occurrence.effectiveAt.toISOString(),
       shownAt: shownAt.toISOString(),
