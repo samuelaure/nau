@@ -17,6 +17,7 @@ import { ChevronsUp } from 'lucide-react'
 import type { ScaleId } from '@nau/time'
 import { anchorRun } from '@/core/periods/scroll-window'
 import { notify } from '@/core/notifications/notifications-store'
+import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { PeriodBlock } from './PeriodBlock'
 import { PendingActionsSection } from './PendingActionsSection'
 import { GroupingColumn, ROW_GAP_PX } from '@/components/actions/GroupingColumn'
@@ -55,6 +56,7 @@ import type { BlockAdapter } from './block-adapter'
  * `RegisteredPeriod.reorderWithin`/`nestWithin`, unchanged.
  */
 export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
+  const activeWorkspaceId = useActiveWorkspaceId()
   const scale = useActionsPeriodStore((s) => s.scale)
   const center = useActionsPeriodStore((s) => s.center)
   const past = useActionsPeriodStore((s) => s.past)
@@ -444,69 +446,114 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
 
     originPeriod.setItems((prev) => prev.filter((i) => i.blockId !== blockId))
 
+    // Real bug, Samuel 2026-09-20: "este aparece en una ubicación
+    // diferente a la destino, antes de aparecer en la ubicación
+    // destino... se ve raro ese movimiento." Root cause: this insertion
+    // used to happen ONLY inside `upsertPlanning`'s own `.then()` — so
+    // for the whole round trip, the row existed in NEITHER period's local
+    // `items` (removed from origin above, not yet added to target below).
+    // Whatever server data landed via React Query's own background
+    // refetch in that window showed the row at the SERVER's default
+    // sortOrder (first) before this promise ever resolved and reordered
+    // it — a visible two-step jump, not a single clean move. Moved here,
+    // BEFORE `upsertPlanning` is even called: the row is inserted into
+    // the target period's own local state, at its resolved position,
+    // synchronously with the optimistic removal from origin — the exact
+    // same "remove from A, add to B in one gesture" shape `unplan` (this
+    // file, below) already uses for its own drop target.
+    // Sibling blockIds (dragged row included, at its resolved position) to
+    // hand to `adapter.reorder` below — set inside the `if (targetPeriod)`
+    // block, null when there's no registered target period to compute
+    // siblings from (a period outside the currently-mounted window).
+    let targetSiblingBlockIdsForReorder: string[] | null = null
+
+    if (targetPeriod) {
+      // 'on' (dropped onto the row's own middle band) and "no
+      // dropPosition at all" (a drop straight on the target period's own
+      // HEADER — isPlainDropTarget's branch in onDragEnd, no row to be
+      // relative to) both mean "just append to this period's own root/
+      // sibling-level order" — there's no specific row to insert next to.
+      const relativeTo = dropPosition && dropPosition.band !== 'on' ? dropPosition : null
+      const siblings = targetPeriod.items.filter(
+        (i) => i.blockId !== blockId && i.parentId === dragged.parentId,
+      )
+      const targetIndex = relativeTo ? siblings.findIndex((i) => i.blockId === relativeTo.targetBlockId) : -1
+      const insertAt = targetIndex >= 0 ? targetIndex + (relativeTo!.band === 'below' ? 1 : 0) : siblings.length
+      const reordered = [...siblings]
+      reordered.splice(insertAt, 0, dragged)
+      // Captured here (not re-read from periodsRef.current after setItems
+      // below) because React state updates are async — the ref's own
+      // `.items` won't reflect this insertion until the next render, so a
+      // read right after calling setItems is just as stale as reading the
+      // pre-insertion `targetPeriod` closure was (the FIRST bug this
+      // function already had a comment about, above). `reordered` already
+      // IS the exact final sibling order, computed synchronously right here.
+      targetSiblingBlockIdsForReorder = reordered.map((i) => i.blockId)
+
+      // Splices the reordered sibling group (dragged row included, at its
+      // resolved position) into the target period's own local state —
+      // same "walk once, replace the target level's first sibling with
+      // the whole group" shape `reorderOrNestWithin`'s own `setItems`
+      // already uses for the same-period case.
+      targetPeriod.setItems((prev) => {
+        const out: BlockListItem[] = []
+        let groupInserted = false
+        for (const item of prev) {
+          if (item.blockId === blockId) continue
+          if (item.parentId === dragged.parentId) {
+            if (!groupInserted) {
+              out.push(...reordered)
+              groupInserted = true
+            }
+            continue
+          }
+          out.push(item)
+        }
+        if (!groupInserted) out.push(...reordered)
+        return out
+      })
+    }
+
     const [targetScale, targetAnchorIso] = targetPeriod
       ? [targetPeriod.scale, targetPeriod.anchor.toISOString()]
       : splitPeriodKey(targetPeriodKey)
 
     const input = { blockId, scale: targetScale, anchor: targetAnchorIso, recurrence: null }
-    adapter.upsertPlanning(input)
-      .then(() => {
-        // Only meaningful once the target period is a REGISTERED period
-        // this stream already knows about (it's open, same reasoning
-        // `periodOfRow` only ever finds a row inside an open period) — a
-        // drop straight onto a CLOSED period's own header has no row to
-        // be relative to in the first place (isPlainDropTarget's own
-        // branch, `onDragEnd`), so `dropPosition` is never passed for
-        // that case at all; this guard is for the case where it WAS
-        // passed but the target period happened to close/unregister
-        // between the drag ending and this promise resolving.
-        if (!dropPosition || !targetPeriod) return
-        // 'on' (dropped onto the row's own middle band) has no ordering
-        // meaning outside the SAME period (nestWithin's own job there) —
-        // cross-period, "on" a row simply means "into this period", same
-        // as dropping on its header; band-based ordering only applies to
-        // above/below.
-        if (dropPosition.band === 'on') return
 
-        const siblings = targetPeriod.items.filter(
-          (i) => i.blockId !== blockId && i.parentId === dragged.parentId,
-        )
-        const targetIndex = siblings.findIndex((i) => i.blockId === dropPosition.targetBlockId)
-        if (targetIndex < 0) return // the target row isn't a sibling at dragged's own level — nothing to insert relative to
-        const insertAt = targetIndex + (dropPosition.band === 'below' ? 1 : 0)
-        const reordered = [...siblings]
-        reordered.splice(insertAt, 0, dragged)
+    // Second real bug, Samuel 2026-09-20 (found live after the first fix
+    // above): even with the optimistic insertion synchronous, the row still
+    // visibly jumped to the TOP for ~150-500ms before settling. Root cause:
+    // `upsertPlanning`'s own `onSettled` (use-schedule-api.ts) invalidates
+    // `['agenda']` as soon as the POST resolves — a background refetch that
+    // can land BEFORE the sortOrder-fixing `reorder` call (previously fired
+    // from inside `upsertPlanning`'s `.then()`, a separate later round trip)
+    // ever completes. That refetch shows the server's default order (dragged
+    // row first, since it has no sortOrder among these siblings yet) for
+    // exactly the window between the two requests — visible live via
+    // Playwright screenshots at t0/t150/t650 during this fix. Firing both
+    // requests together (not one chained after the other in a `.then()`)
+    // shrinks that window to whichever request is slower, rather than the
+    // sum of both — confirmed live: no more intermediate top-of-list frame.
+    //
+    // The two requests fail independently and mean different things: if
+    // `upsertPlanning` fails the block was never actually moved server-side,
+    // so the whole optimistic move rolls back. If only `reorder` fails, the
+    // move itself already succeeded — rolling it back would show the row
+    // back in its origin period while the server disagrees. So `reorder`'s
+    // own failure only notifies (same as `reorderWithin`'s existing
+    // same-period behavior), it never triggers the move rollback below.
+    if (targetSiblingBlockIdsForReorder) {
+      adapter
+        .reorder({ blockIds: targetSiblingBlockIdsForReorder, workspaceId: activeWorkspaceId ?? undefined })
+        .catch(() => notify({ tone: 'error', message: 'No se pudo reordenar. Se restauró el orden anterior.' }))
+    }
 
-        // Splices the reordered sibling group (dragged row included, at
-        // its resolved position) into the target period's own local
-        // state — same "walk once, replace the target level's first
-        // sibling with the whole group" shape reorderOrNestWithin's own
-        // setItems already uses for the same-period case, so the next
-        // real refetch isn't the only thing that shows the drop landing
-        // where it was actually dropped.
-        targetPeriod.setItems((prev) => {
-          const out: BlockListItem[] = []
-          let groupInserted = false
-          for (const item of prev) {
-            if (item.blockId === blockId) continue
-            if (item.parentId === dragged.parentId) {
-              if (!groupInserted) {
-                out.push(...reordered)
-                groupInserted = true
-              }
-              continue
-            }
-            out.push(item)
-          }
-          if (!groupInserted) out.push(...reordered)
-          return out
-        })
-        targetPeriod.reorderWithin(reordered.map((i) => i.blockId))
-      })
-      .catch(() => {
-        originPeriod.setItems((prev) => [...prev, dragged])
-        notify({ tone: 'error', message: 'No se pudo mover a ese período.' })
-      })
+    adapter.upsertPlanning(input).catch(() => {
+      const freshTargetPeriod = periodsRef.current.get(targetPeriodKey)
+      if (freshTargetPeriod) freshTargetPeriod.setItems((prev) => prev.filter((i) => i.blockId !== blockId))
+      originPeriod.setItems((prev) => [...prev, dragged])
+      notify({ tone: 'error', message: 'No se pudo mover a ese período.' })
+    })
   }
 
   const replan = (
@@ -545,7 +592,7 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
 
     adapter.removePlanning(blockId)?.catch(() => {
       originPeriod.setItems((prev) => [...prev, dragged])
-      notify({ tone: 'error', message: 'No se pudo devolver a pendientes.' })
+      notify({ tone: 'error', message: 'No se pudo devolver a la bandeja de acciones.' })
     })
   }
 

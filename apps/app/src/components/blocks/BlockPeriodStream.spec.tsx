@@ -841,6 +841,49 @@ describe('BlockPeriodStream', () => {
         workspaceId: 'ws-1',
       })
     })
+
+    it('fires reorder and upsertPlanning CONCURRENTLY, not chained — Samuel, 2026-09-20: "aparece en una ubicación diferente a la destino, antes de aparecer en la ubicación destino... se ve raro". Root cause of the visible jump: reorder used to run only inside upsertPlanning\'s own .then(), so upsertPlanning\'s onSettled (use-schedule-api.ts) could invalidate and refetch the agenda BEFORE the sortOrder-fixing reorder request even started, briefly showing the server\'s un-reordered state', async () => {
+      agendaByDay.set('2026-06-16', [
+        makeBlockItem({ blockId: 'tomorrow-first', title: 'Tomorrow first', occurrenceAt: '2026-06-16T00:00:00.000Z', sortOrder: 0 }),
+      ])
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rowId = this.getAttribute?.('data-action-row-id')
+        const tops: Record<string, number> = {
+          'today-item@2026-06-15T00:00:00.000Z': 200,
+          'tomorrow-first@2026-06-16T00:00:00.000Z': 0,
+        }
+        return rect(rowId && rowId in tops ? tops[rowId]! : 100)
+      })
+
+      // upsertPlanning deliberately never resolves in this test — if reorder
+      // were still chained inside its .then() (the pre-fix shape), it would
+      // never be called at all while this Promise is pending. Asserting
+      // reorder WAS called, with upsertPlanning still unresolved, pins the
+      // actual fix: both requests are fired together, not one after the other.
+      let resolveUpsert: () => void
+      upsertPlanning.mockReturnValue(new Promise<void>((resolve) => { resolveUpsert = resolve }))
+
+      render(<BlockPeriodStream adapter={adapter} />)
+      fireEvent.click(screen.getByText('martes, 2026-06-16'))
+
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'today-item@2026-06-15T00:00:00.000Z' } }))
+      const event = {
+        active: { id: 'today-item@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(5) } } },
+        over: { id: 'tomorrow-first@2026-06-16T00:00:00.000Z', rect: rect(0) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+      await act(async () => {})
+
+      expect(upsertPlanning).toHaveBeenCalled()
+      expect(reorder).toHaveBeenCalledWith({
+        blockIds: ['tomorrow-first', 'today-item'],
+        workspaceId: 'ws-1',
+      })
+
+      resolveUpsert!()
+      await act(async () => {})
+    })
   })
 
   describe('bandeja de acciones — Samuel, 2026-09-18, renamed 2026-09-19', () => {
