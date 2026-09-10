@@ -46,7 +46,12 @@ describe('PlanningService.removeByBlockId', () => {
 
   it('is a silent no-op when the block already has no Planning — never a 404, matching upsert\'s own tolerance for "make sure this is unplanned" being called again', async () => {
     findUnique.mockResolvedValue(null);
-    await expect(service.removeByBlockId('u-1', 'block-1')).resolves.toBeUndefined();
+    await expect(service.removeByBlockId('u-1', 'block-1')).resolves.toEqual({ success: true });
     expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('resolves {success: true}, never an empty/void body — real bug found live 2026-09-20: a void return serializes as an empty 200 body, which apiClient.delete\'s own response.json() throws on, showing a false error notification even though the delete itself succeeded', async () => {
+    findUnique.mockResolvedValue({ id: 'planning-1', blockId: 'block-1' });
+    await expect(service.removeByBlockId('u-1', 'block-1')).resolves.toEqual({ success: true });
   });
 });

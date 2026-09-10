@@ -157,12 +157,33 @@ export class PlanningService {
    * matching `upsert`'s own tolerance for being called again with nothing
    * new to say; the caller only ever wants "make sure this block is
    * unplanned," not "assert one existed to remove."
+   *
+   * **Returns `{success: true}`, not `void`** — real bug found live
+   * 2026-09-20, Samuel: "me sale una notificación roja... no solo el
+   * texto está mal, sino que el item sí se mueve." Root cause: `void`
+   * serializes as an empty response body at the default `200` status Nest
+   * gives a `@Delete()` with no `@HttpCode` override —
+   * `apps/app/src/lib/api-client.ts`'s own `handleResponse` only
+   * special-cases a `204` as bodiless; a `200` with an empty body still
+   * calls `response.json()`, which throws (`SyntaxError: Unexpected end
+   * of JSON input`) on the empty string. That thrown error propagated as
+   * a genuine promise rejection all the way up through
+   * `useRemovePlanningByBlockId`'s own `mutateAsync` — which
+   * `BlockPeriodStream.tsx`'s `unplan` awaits — so its `.catch` fired and
+   * showed the error notification even though the DELETE itself had
+   * already succeeded server-side (confirmed live: the block's own
+   * Planning row really was gone). Every other `DELETE` in this api
+   * already avoids this by returning `{success: true}` (grep confirms —
+   * `actions.controller.ts`, `references.controller.ts`, etc.) — this was
+   * the one that drifted from that convention, not a new pattern to
+   * invent.
    */
-  async removeByBlockId(userId: string, blockId: string): Promise<void> {
+  async removeByBlockId(userId: string, blockId: string): Promise<{ success: true }> {
     await this.tenancy.assertBlockAccess(userId, blockId);
     const planning = await this.prisma.planning.findUnique({ where: { blockId } });
-    if (!planning) return;
+    if (!planning) return { success: true };
     await this.prisma.planning.delete({ where: { id: planning.id } });
+    return { success: true };
   }
 
   /**
