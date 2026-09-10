@@ -67,12 +67,25 @@ interface ActionsPeriodState {
    */
   showCompleted: boolean
   setShowCompleted: (showCompleted: boolean) => void
+  /**
+   * Whether the "pendientes por procesar" section (items ordered into
+   * Actions but never planned — `useNextActions`) is expanded — Samuel,
+   * 2026-09-18: persisted like `showSubPeriods`/`showCompleted` above, same
+   * reasoning (a real display preference, not a "where in time am I"
+   * navigation fact). Defaults to `true` — Samuel's own framing was that
+   * these items are currently invisible ANYWHERE in the UI, so the fix
+   * should surface them by default rather than ship the fix already
+   * collapsed, which would just be a different way of staying hidden.
+   */
+  pendingSectionOpen: boolean
+  setPendingSectionOpen: (open: boolean) => void
   /** Pulls in whatever was persisted, once mounted client-side — see `persisted-field.ts`'s own file comment for why this can't happen at store-creation time. */
   hydrateFromStorage: () => void
 }
 
 const SHOW_SUB_PERIODS_KEY = 'nau:actions-show-sub-periods'
 const SHOW_COMPLETED_KEY = 'nau:actions-show-completed'
+const PENDING_SECTION_OPEN_KEY = 'nau:actions-pending-section-open'
 
 /** Local midnight — see `ActionsPeriodStream`'s own retired comment (now here) on why: `new Date()` evaluated once during SSR and again during client hydration lands milliseconds apart, and once `anchor.toISOString()` started reaching the DOM as a real attribute (`data-row-key`, for GroupingColumn's height measurement) that drift surfaced as a real hydration warning, confirmed live. Truncating to local Y/M/D fields removes the millisecond/second/minute/hour instability — "today" as a calendar date is stable within the same day regardless of the exact instant either render pass runs at. */
 function todayLocalMidnight(): Date {
@@ -106,11 +119,18 @@ export const useActionsPeriodStore = create<ActionsPeriodState>((set) => ({
       if (typeof window !== 'undefined') localStorage.setItem(SHOW_COMPLETED_KEY, String(showCompleted))
       return { showCompleted }
     }),
+  pendingSectionOpen: true,
+  setPendingSectionOpen: (open) =>
+    set(() => {
+      if (typeof window !== 'undefined') localStorage.setItem(PENDING_SECTION_OPEN_KEY, String(open))
+      return { pendingSectionOpen: open }
+    }),
   hydrateFromStorage: () => {
     if (typeof window === 'undefined') return
     set({
       showSubPeriods: readPersistedBoolean(SHOW_SUB_PERIODS_KEY, false),
       showCompleted: readPersistedBoolean(SHOW_COMPLETED_KEY, true),
+      pendingSectionOpen: readPersistedBoolean(PENDING_SECTION_OPEN_KEY, true),
     })
   },
 }))

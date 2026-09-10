@@ -7,6 +7,15 @@ import { cn } from '@9nau/ui/lib/utils'
 export interface ContentTabDef<TTab extends string> {
   id: TTab
   label: string
+  /**
+   * A count shown next to the label — Samuel, 2026-09-18: "colocar un
+   * badge contador en el tab, por ejemplo 'Acciones (#)' cuando hayan
+   * entradas en la bandeja acciones." `0` and `undefined` both render
+   * nothing (a badge showing "(0)" on every tab, always, would be noise —
+   * the point is drawing attention to a tab that has something waiting,
+   * not restating "zero" everywhere else).
+   */
+  badgeCount?: number
 }
 
 /**
@@ -70,6 +79,11 @@ export function ContentTopBar<TTab extends string>({
               )}
             >
               {tab.label}
+              {Boolean(tab.badgeCount) && (
+                <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-800/60 dark:text-amber-200">
+                  {tab.badgeCount}
+                </span>
+              )}
               {isActive && <span className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary" />}
             </button>
           )

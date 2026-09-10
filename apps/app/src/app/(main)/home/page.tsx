@@ -6,6 +6,7 @@ import { useGetNotes, type Note } from '@/references/use-notes'
 import { Block } from '@9nau/types'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { useTrayContents, ROOT_TRAY_ID } from '@/gtd/use-gtd'
+import { useNextActions } from '@/hooks/use-agenda-api'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
@@ -46,7 +47,16 @@ function noteToBlock(note: Note): Block {
 
 type HomeTab = 'overview' | 'bandeja' | 'acciones' | 'journal' | 'references' | 'ideas'
 
-const HOME_TABS: Array<ContentTabDef<HomeTab>> = [
+/**
+ * Static shape (no badge yet) — the actual `HOME_TABS` array rendered is
+ * built inside the component below (`useMemo`, `actionsBadgeCount`
+ * plugged into "acciones" specifically) so the "Acciones (#)" badge
+ * (Samuel, 2026-09-18) can reflect live `useNextActions` data. Kept here,
+ * module-level, only for `HOME_TAB_IDS` — the valid-tab-id check doesn't
+ * need live counts, and a fresh array identity every render would
+ * otherwise recompute that Set on every render for no reason.
+ */
+const HOME_TAB_SHAPE: Array<Pick<ContentTabDef<HomeTab>, 'id' | 'label'>> = [
   { id: 'overview', label: 'Overview' },
   { id: 'bandeja', label: 'Bandeja' },
   { id: 'acciones', label: 'Acciones' },
@@ -55,7 +65,7 @@ const HOME_TABS: Array<ContentTabDef<HomeTab>> = [
   { id: 'ideas', label: 'Ideas' },
 ]
 
-const HOME_TAB_IDS = new Set<string>(HOME_TABS.map((t) => t.id))
+const HOME_TAB_IDS = new Set<string>(HOME_TAB_SHAPE.map((t) => t.id))
 const DEFAULT_HOME_TAB: HomeTab = 'overview'
 
 /** Bare `/home` (no `?tab=`) means Overview; an unrecognized value falls back to Overview too, rather than 404ing or silently picking Bandeja. */
@@ -98,6 +108,25 @@ export default function HomePage() {
   const isLoading = notesLoading || trayLoading
   const isError = notesError || trayError
 
+  // "Acciones (#)" badge — Samuel, 2026-09-18: a count per tab wherever
+  // that tab's own "bandeja" has entries. Actions-only for now
+  // (References/Journal have no equivalent pendientes list yet —
+  // deliberately deferred, see tmp/flows/planning-scheduling-modal.md).
+  // Always fetched (not gated on `activeTab === 'acciones'`) since the
+  // badge needs to show even while looking at a DIFFERENT tab — that's the
+  // whole point of a badge, catching attention before someone switches
+  // there on their own.
+  const { data: nextActionsData } = useNextActions({ workspaceId: activeWorkspaceId ?? undefined })
+  const actionsBadgeCount = nextActionsData?.items.length ?? 0
+
+  const homeTabs = useMemo<Array<ContentTabDef<HomeTab>>>(
+    () =>
+      HOME_TAB_SHAPE.map((tab) =>
+        tab.id === 'acciones' ? { ...tab, badgeCount: actionsBadgeCount } : tab,
+      ),
+    [actionsBadgeCount],
+  )
+
   // Bandeja shows only what's actually still in naŭ's root tray — notes
   // that were captured through GTD and not yet processed/ordered out. Not
   // every References note qualifies: one created before this wiring
@@ -115,7 +144,7 @@ export default function HomePage() {
     <div>
       <ContentTopBar
         title="Inicio"
-        tabs={HOME_TABS}
+        tabs={homeTabs}
         activeTab={activeTab}
         onTabChange={setActiveTab}
         tabControls={

@@ -85,6 +85,14 @@ describe('useActionsAdapter', () => {
     })
   })
 
+  it('removePlanning deletes /time/planning/by-block/:blockId — Samuel, 2026-09-18: the "drag back to pendientes" gesture', async () => {
+    libApiClientMock.delete.mockResolvedValue({})
+    const { result } = renderHook(() => useActionsAdapter(), { wrapper })
+    expect(result.current.removePlanning).toBeDefined()
+    await result.current.removePlanning!('a-1')
+    expect(libApiClientMock.delete).toHaveBeenCalledWith('/time/planning/by-block/a-1')
+  })
+
   it('update patches /actions/items/:id', async () => {
     coreApiClientMock.patch.mockResolvedValue({ id: 'a-1' })
     const { result } = renderHook(() => useActionsAdapter(), { wrapper })

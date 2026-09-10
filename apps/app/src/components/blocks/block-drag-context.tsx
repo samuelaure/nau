@@ -71,6 +71,23 @@ export function groupRowId(key: string): string {
   return `group:${key}`
 }
 
+/**
+ * The stable id the "pendientes por procesar" section (`PendingActionsSection`,
+ * one per stream) uses as its own drop target — Samuel, 2026-09-18: "la
+ * bandeja es un target... lo devuelvo a la bandeja." A THIRD prefix,
+ * alongside `period:`/`group:` — recognized the same way by
+ * `BlockPeriodStream`'s own `isPlainDropTarget` check, but resolved
+ * differently on drop: `period:`/`group:` re-plan the dragged item INTO
+ * that period (`replanOne`'s own `upsertPlanning` call); this one instead
+ * clears the dragged item's Planning entirely (`removeByBlockId`) — there
+ * is exactly one section, not one per period, so this needs no key
+ * parameter the other two take (`periodRowId`/`groupRowId` both key by
+ * a specific period; there's only ever one pending section per stream).
+ */
+export function pendingRowId(): string {
+  return 'pending:all'
+}
+
 export interface BlockDragApi {
   registerPeriod: (period: RegisteredPeriod) => void
   unregisterPeriod: (key: string) => void

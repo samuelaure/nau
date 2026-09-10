@@ -144,6 +144,28 @@ export class PlanningService {
   }
 
   /**
+   * Same delete as `remove`, keyed by `blockId` instead of the `Planning`
+   * row's own id — `Planning.blockId` is `@unique`, so this is a direct
+   * lookup, not a search. Added for the "drag a planned row back to the
+   * pendientes/bandeja section" gesture (Samuel, 2026-09-18: "la bandeja es
+   * un target... lo devuelvo a la bandeja") — `BlockListItem` (the
+   * frontend's own row shape) only ever carries `blockId`, never the
+   * `Planning` row's own id, so `remove`'s own signature isn't reachable
+   * from that call site without a wasted extra round trip
+   * (findOne-by-blockId, THEN remove-by-id) that this method exists to
+   * avoid. Idempotent on "already has no Planning" — a no-op, not a 404 —
+   * matching `upsert`'s own tolerance for being called again with nothing
+   * new to say; the caller only ever wants "make sure this block is
+   * unplanned," not "assert one existed to remove."
+   */
+  async removeByBlockId(userId: string, blockId: string): Promise<void> {
+    await this.tenancy.assertBlockAccess(userId, blockId);
+    const planning = await this.prisma.planning.findUnique({ where: { blockId } });
+    if (!planning) return;
+    await this.prisma.planning.delete({ where: { id: planning.id } });
+  }
+
+  /**
    * Recomputes every stored interval for a workspace.
    *
    * Needed after a timezone change or a config change, because the interval is

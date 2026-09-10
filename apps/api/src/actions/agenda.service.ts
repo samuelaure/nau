@@ -256,8 +256,31 @@ export class AgendaService {
    * Returned separately from any period because it belongs to none: putting it
    * under today would be deciding on the person's behalf, which is the decision
    * this list exists to leave open.
+   *
+   * **Shape widened to a full `AgendaItem[]` 2026-09-18** — this used to
+   * return a smaller, bespoke shape (blockId/type/title/parentId/sortOrder/
+   * estimateMinutes/priority/createdAt only). Samuel: "las capturas que
+   * muevo a un type específico deben ir a la bandeja de ese type, sin
+   * embargo, no existe ningún lugar/vista para consultar esa bandeja" — the
+   * endpoint already existed (this method), the READ side of the gap was
+   * real, but confirmed by grep (2026-09-18): zero consumers anywhere in
+   * `apps/app/src`, so the frontend never actually rendered these items.
+   * The fix pairs a real UI (a toggleable "pendientes por procesar"
+   * section, `BlockListView`-hosted like every other row list) with this
+   * endpoint — which means these items need to satisfy `BlockListItem`
+   * (the frontend's own row contract) so they can render through the SAME
+   * `BlockRow`/drag machinery every planned row already uses, rather than
+   * a second bespoke list component. `occurrenceAt`/`effectiveAt`/`shownAt`
+   * all fall back to `block.createdAt` — there is no real occurrence for an
+   * unplanned block (that's the whole point of this list), but the row
+   * component's own drag-row-id (`blockId@occurrenceAt`) and
+   * `setCompletion`'s own call shape both need SOME stable, unique instant
+   * to key against; `createdAt` is the only one this block genuinely has.
+   * `done: false` always — the query's own `AND` clause already excludes
+   * `done`/`cancelled` blocks, so nothing reaching this point could
+   * legitimately be `true`.
    */
-  async nextActions(params: { userId: string; workspaceId: string }) {
+  async nextActions(params: { userId: string; workspaceId: string }): Promise<{ items: AgendaItem[] }> {
     await this.tenancy.assertMembership(params.userId, params.workspaceId);
 
     const blocks = await this.prisma.block.findMany({
@@ -280,15 +303,32 @@ export class AgendaService {
     return {
       items: blocks.map((block) => {
         const props = (block.properties ?? {}) as Record<string, unknown>;
+        const shownAt = block.createdAt.toISOString();
         return {
           blockId: block.id,
           type: block.type,
           title: (props.text as string) || (props.name as string) || 'Sin título',
-          parentId: block.parentId,
+          occurrenceAt: shownAt,
+          effectiveAt: shownAt,
+          moved: false,
+          shownAt,
+          day: shownAt.slice(0, 10),
+          spansPeriod: false,
+          recurring: false,
+          isHabit: false,
+          projected: false,
+          done: false,
+          completedAt: null,
           sortOrder: (props.sortOrder as number) ?? 0,
           estimateMinutes: (props.estimateMinutes as number) ?? null,
           priority: (props.priority as string) ?? null,
-          createdAt: block.createdAt.toISOString(),
+          parentId: block.parentId,
+          carriedFrom: null,
+          carriedPeriods: 0,
+          rescheduledCount: 0,
+          overdue: 0,
+          ownScale: 'day',
+          occurrenceCount: 1,
         };
       }),
     };

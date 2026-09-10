@@ -54,3 +54,25 @@ export const useRemovePlanning = () => {
     },
   })
 }
+
+/**
+ * Same delete, keyed by `blockId` — `DELETE /time/planning/by-block/:blockId`
+ * (time.controller.ts's own comment on why this is a separate route, not
+ * `planning/:id` reused). Built for the "drag a planned row back to the
+ * pendientes/bandeja section" gesture (Samuel, 2026-09-18: "la bandeja es un
+ * target... lo devuelvo a la bandeja") — `BlockListItem` never carries a
+ * `Planning` row's own id, only `blockId`, so `useRemovePlanning` above
+ * isn't reachable from that drop handler without an extra round trip this
+ * hook exists to avoid.
+ */
+export const useRemovePlanningByBlockId = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (blockId: string) => apiClient.delete(`/time/planning/by-block/${blockId}`),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['agenda'] })
+      queryClient.invalidateQueries({ queryKey: ['blocks'] })
+      queryClient.invalidateQueries({ queryKey: ['time'] })
+    },
+  })
+}

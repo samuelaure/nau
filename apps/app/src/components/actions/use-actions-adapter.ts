@@ -6,7 +6,7 @@ import {
   useSetCompletion,
   useReorderAgenda,
 } from '@/hooks/use-agenda-api'
-import { useUpsertPlanning } from '@/hooks/use-schedule-api'
+import { useUpsertPlanning, useRemovePlanningByBlockId } from '@/hooks/use-schedule-api'
 import {
   useUpdateActionItem,
   useCreateActionItem,
@@ -38,6 +38,7 @@ export function useActionsAdapter(): BlockAdapter {
   const setCompletion = useSetCompletion()
   const reorder = useReorderAgenda()
   const upsertPlanning = useUpsertPlanning()
+  const removePlanningByBlockId = useRemovePlanningByBlockId()
   const updateActionItem = useUpdateActionItem()
   const deleteActionItem = useDeleteActionItem()
   const createActionItem = useCreateActionItem()
@@ -82,6 +83,9 @@ export function useActionsAdapter(): BlockAdapter {
     },
     upsertPlanning: async (params) => {
       await upsertPlanning.mutateAsync(params)
+    },
+    removePlanning: async (blockId) => {
+      await removePlanningByBlockId.mutateAsync(blockId)
     },
     update: async ({ id, body }) => {
       await updateActionItem.mutateAsync({ id, body })

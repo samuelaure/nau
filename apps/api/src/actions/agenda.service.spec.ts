@@ -643,6 +643,43 @@ describe('AgendaService — meaning on top of Time', () => {
         }),
       );
     });
+
+    // Real gap found 2026-09-18, Samuel: "las capturas que muevo a un type
+    // específico... no existe ningún lugar/vista para consultar esa
+    // bandeja." The endpoint existed but returned a bespoke, SMALLER shape
+    // than AgendaItem — confirmed by grep that nothing in apps/app ever
+    // consumed it, so the gap was real. Widened so these rows can render
+    // through the exact same BlockRow/drag machinery every planned row
+    // already uses, instead of a second bespoke list component.
+    it('returns a full AgendaItem shape — widened 2026-09-18 so these rows render through the same BlockRow/drag machinery as planned rows', async () => {
+      blockFindMany.mockResolvedValue([
+        {
+          id: 'idea',
+          type: 'action',
+          parentId: null,
+          properties: { text: 'Llamar al fontanero' },
+          createdAt: new Date('2026-08-10T10:00:00.000Z'),
+        },
+      ]);
+
+      const result = await service.nextActions({ userId: 'u1', workspaceId: 'ws-1' });
+
+      expect(result.items[0]).toMatchObject({
+        blockId: 'idea',
+        type: 'action',
+        title: 'Llamar al fontanero',
+        occurrenceAt: '2026-08-10T10:00:00.000Z',
+        effectiveAt: '2026-08-10T10:00:00.000Z',
+        shownAt: '2026-08-10T10:00:00.000Z',
+        day: '2026-08-10',
+        done: false,
+        isHabit: false,
+        recurring: false,
+        parentId: null,
+        ownScale: 'day',
+        occurrenceCount: 1,
+      });
+    });
   });
 
   describe('forRange — many periods in one request', () => {

@@ -7,11 +7,17 @@ import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { usePeriodAt, usePeriodsIn } from '@/core/periods/use-periods'
 import { notify } from '@/core/notifications/notifications-store'
 import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useNextActions } from '@/hooks/use-agenda-api'
 
 jest.mock('@/core/identity/workspace-store')
 jest.mock('@/core/periods/use-periods')
 jest.mock('@/core/notifications/notifications-store', () => ({ notify: jest.fn() }))
 jest.mock('@/components/editor/BlockEditor', () => ({ BlockEditor: () => null }))
+// PendingActionsSection's own data source — mocked at the module level (not
+// routed through `adapter` the way usePeriod is) since useNextActions is a
+// standalone hook `PendingActionsSection` calls directly, not part of the
+// BlockAdapter contract.
+jest.mock('@/hooks/use-agenda-api', () => ({ useNextActions: jest.fn() }))
 
 /**
  * Integration-level: real BlockPeriodStream + real PeriodBlock + real
@@ -42,6 +48,7 @@ const useActiveWorkspaceIdMock = useActiveWorkspaceId as jest.Mock
 const usePeriodAtMock = usePeriodAt as jest.Mock
 const usePeriodsInMock = usePeriodsIn as jest.Mock
 const notifyMock = notify as jest.Mock
+const useNextActionsMock = useNextActions as jest.Mock
 
 const makeBlockItem = (overrides: Partial<BlockListItem> = {}): BlockListItem => ({
   blockId: 'action-1',
@@ -83,6 +90,16 @@ const makePeriod = (dateKey: string) => ({
 
 /** A `DOMRect`-shaped stand-in for a 40px-tall row/header starting at `top`. */
 const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 100, width: 100, height: 40, x: 0, y: top, toJSON: () => ({}) })
+
+// Module-level, not built fresh per render — the same reasoning this
+// file's own `agendaByDay`/`usePeriod` comment already documents (a fresh
+// object/array each call breaks React Query's own "same data, same
+// reference" contract, retriggering BlockListView's own
+// `useEffect(..., [data])` every render, which re-registers with the drag
+// context, which re-renders — an infinite loop, confirmed live: the first
+// draft of the useNextActions mock below returned a fresh literal inline
+// and hung this entire suite with zero test output).
+const EMPTY_NEXT_ACTIONS = { data: { items: [] as BlockListItem[] }, isLoading: false }
 
 let capturedHandlers: { onDragStart: (e: any) => void; onDragMove: (e: any) => void; onDragEnd: (e: any) => void } | null =
   null
@@ -134,6 +151,7 @@ describe('BlockPeriodStream', () => {
   let setCompletion: jest.Mock
   let reorder: jest.Mock
   let upsertPlanning: jest.Mock
+  let removePlanning: jest.Mock
   let update: jest.Mock
   let del: jest.Mock
   let create: jest.Mock
@@ -172,11 +190,14 @@ describe('BlockPeriodStream', () => {
       future: 1,
       showSubPeriods: false,
       showCompleted: true,
+      pendingSectionOpen: true,
     })
+    useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
 
     setCompletion = jest.fn().mockResolvedValue(undefined)
     reorder = jest.fn().mockResolvedValue(undefined)
     upsertPlanning = jest.fn().mockResolvedValue(undefined)
+    removePlanning = jest.fn().mockResolvedValue(undefined)
     update = jest.fn().mockResolvedValue(undefined)
     del = jest.fn().mockResolvedValue(undefined)
     create = jest.fn().mockResolvedValue({ id: 'new-action' })
@@ -772,6 +793,92 @@ describe('BlockPeriodStream', () => {
       expect(upsertPlanning).toHaveBeenCalledWith(
         expect.objectContaining({ blockId: 'today-item', scale: 'day', anchor: '2026-06-15T22:00:00.000Z' }),
       )
+    })
+  })
+
+  describe('pendientes por procesar — Samuel, 2026-09-18', () => {
+    // Real adapter (with removePlanning), distinct from the outer
+    // describe's own `adapter` — PendingActionsSection is gated on
+    // `adapter.removePlanning` being present (BlockPeriodStream's own
+    // render guard), and every OTHER describe block in this file
+    // deliberately omits it so PendingActionsSection never renders there,
+    // keeping their own DOM assertions unaffected by this section's extra
+    // markup.
+    let adapterWithPending: BlockAdapter
+
+    beforeEach(() => {
+      adapterWithPending = { ...adapter, removePlanning: (...args) => removePlanning(...args) }
+    })
+
+    it('renders "Pendientes por procesar" when the adapter supports removePlanning', () => {
+      render(<BlockPeriodStream adapter={adapterWithPending} />)
+      expect(screen.getByText('Pendientes por procesar')).toBeInTheDocument()
+    })
+
+    it('does NOT render it when the adapter has no removePlanning — References/Journal today', () => {
+      render(<BlockPeriodStream adapter={adapter} />)
+      expect(screen.queryByText('Pendientes por procesar')).not.toBeInTheDocument()
+    })
+
+    it('dragging a PLANNED row onto the pending section\'s own header clears its Planning (removePlanning), removing it from its origin period optimistically', () => {
+      agendaByDay.set('2026-06-15', [
+        makeBlockItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+      ])
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rowId = this.getAttribute?.('data-action-row-id')
+        const headerId = this.getAttribute?.('data-period-drop-id')
+        if (rowId === 'action-1@2026-06-15T00:00:00.000Z') return rect(40)
+        if (headerId === 'pending:all') return rect(0)
+        return rect(200)
+      })
+
+      render(<BlockPeriodStream adapter={adapterWithPending} />)
+
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-06-15T00:00:00.000Z' } }))
+      const event = {
+        active: { id: 'action-1@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(0) } } },
+        over: { id: 'pending:all', rect: rect(0) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+
+      expect(removePlanning).toHaveBeenCalledWith('action-1')
+      // Removed from its origin list optimistically, same shape
+      // replanOne's own optimistic remove already uses for a real period
+      // target.
+      expect(screen.queryByText('Buy milk')).not.toBeInTheDocument()
+
+      jest.restoreAllMocks()
+    })
+
+    it('rolls the item back into its origin period and notifies on a failed removePlanning', async () => {
+      agendaByDay.set('2026-06-15', [
+        makeBlockItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+      ])
+      removePlanning.mockRejectedValueOnce(new Error('boom'))
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rowId = this.getAttribute?.('data-action-row-id')
+        const headerId = this.getAttribute?.('data-period-drop-id')
+        if (rowId === 'action-1@2026-06-15T00:00:00.000Z') return rect(40)
+        if (headerId === 'pending:all') return rect(0)
+        return rect(200)
+      })
+
+      render(<BlockPeriodStream adapter={adapterWithPending} />)
+
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-06-15T00:00:00.000Z' } }))
+      const event = {
+        active: { id: 'action-1@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(0) } } },
+        over: { id: 'pending:all', rect: rect(0) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+      await act(async () => {})
+
+      expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }))
+      expect(screen.getByText('Buy milk')).toBeInTheDocument()
+
+      jest.restoreAllMocks()
     })
   })
 })

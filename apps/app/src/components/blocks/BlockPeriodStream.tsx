@@ -18,6 +18,7 @@ import type { ScaleId } from '@nau/time'
 import { anchorRun } from '@/core/periods/scroll-window'
 import { notify } from '@/core/notifications/notifications-store'
 import { PeriodBlock } from './PeriodBlock'
+import { PendingActionsSection } from './PendingActionsSection'
 import { GroupingColumn, ROW_GAP_PX } from '@/components/actions/GroupingColumn'
 import { superGranularity } from '@/actions/periods'
 import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
@@ -25,6 +26,7 @@ import {
   BlockDragProvider,
   periodRowId,
   groupRowId,
+  pendingRowId,
   type BlockDragApi,
   type RegisteredPeriod,
 } from './block-drag-context'
@@ -153,9 +155,21 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
       p.items.map((i) => `${i.blockId}@${i.occurrenceAt}`),
     )
     const headerIds = anchors.map((a) => periodRowId(`${scale}:${toDateKey(a)}`))
-    return [...rowIds, ...headerIds]
+    // Real bug found live (test suite): a drop over the pending section's
+    // own header (`pendingRowId()`) never fired `unplan` — `onDragStart`
+    // only measures `getBoundingClientRect()` for ids IN `sortableIds`
+    // (into `originalRectsRef`), and `onDragMove`'s own `targetRect` lookup
+    // against that same map silently bails (`setDropTarget(null)`) for any
+    // id it never measured — so the pending header's own rect was simply
+    // never recorded, and no drop onto it could ever resolve. Only added
+    // when the adapter supports `removePlanning` — the same guard
+    // `PendingActionsSection`'s own render condition already uses, so this
+    // id is never included for a stream (References/Journal) that never
+    // renders that section at all.
+    const pendingId = adapter.removePlanning ? [pendingRowId()] : []
+    return [...rowIds, ...headerIds, ...pendingId]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchors, scale, recomputeTick])
+  }, [anchors, scale, recomputeTick, adapter.removePlanning])
 
   const registerPeriodAndRecompute = React.useCallback(
     (period: RegisteredPeriod) => {
@@ -203,7 +217,7 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
       return
     }
     const overId = String(over.id)
-    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:')
+    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:') || overId.startsWith('pending:')
     if (!isPlainDropTarget && origin.forbidden.has(blockIdOf(overId))) {
       setDropTarget(null)
       return
@@ -249,11 +263,16 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     if (!over || active.id === over.id || !resolvedDropTarget || !origin) return
 
     const overId = String(over.id)
-    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:')
+    const isPlainDropTarget = overId.startsWith('period:') || overId.startsWith('group:') || overId.startsWith('pending:')
     if (!isPlainDropTarget && origin.forbidden.has(blockIdOf(overId))) return
 
     const homePeriod = periodsRef.current.get(origin.periodKey)
     if (!homePeriod) return
+
+    if (overId.startsWith('pending:')) {
+      unplan(homePeriod, origin.blockId)
+      return
+    }
 
     if (isPlainDropTarget) {
       const targetKey = overId.startsWith('group:') ? overId.slice('group:'.length) : overId.slice('period:'.length)
@@ -403,6 +422,32 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     setPendingReplan({ originPeriod, blockId, targetPeriodKey, ownPlanningChildren })
   }
 
+  /**
+   * Dropping a planned row onto the "pendientes por procesar" section's own
+   * header — Samuel, 2026-09-18: "la bandeja es un target... lo devuelvo a
+   * la bandeja." The inverse of `replanOne`: clears Planning entirely
+   * (`adapter.removePlanning`) instead of moving it to a different one.
+   * Same optimistic-remove-then-rollback-on-failure shape as `replanOne`
+   * itself. `adapter.removePlanning` is optional on `BlockAdapter`
+   * (References/Journal have no pendientes section to drop onto yet, so
+   * their adapters simply omit it) — a no-op here rather than a crash if
+   * this is ever reached without it, though in practice the pending
+   * section's own header only renders for adapters that DO implement it
+   * (`ActionsPeriodStream`'s own `adapter={useActionsAdapter()}`).
+   */
+  const unplan = (originPeriod: RegisteredPeriod, blockId: string) => {
+    if (!adapter.removePlanning) return
+    const dragged = originPeriod.items.find((i) => i.blockId === blockId)
+    if (!dragged) return
+
+    originPeriod.setItems((prev) => prev.filter((i) => i.blockId !== blockId))
+
+    adapter.removePlanning(blockId)?.catch(() => {
+      originPeriod.setItems((prev) => [...prev, dragged])
+      notify({ tone: 'error', message: 'No se pudo devolver a pendientes.' })
+    })
+  }
+
   const resolvePendingReplan = (moveChildren: boolean) => {
     if (!pendingReplan) return
     const { originPeriod, blockId, targetPeriodKey, ownPlanningChildren } = pendingReplan
@@ -460,6 +505,16 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
             </div>
 
             <div className="w-full max-w-3xl shrink-0 space-y-3">
+              {/* Only for adapters that actually support un-planning back
+                  into it (`removePlanning` — Actions today; see that
+                  method's own contract comment on why References/Journal
+                  omit it). Rendered INSIDE this DndContext/SortableContext,
+                  not in home/page.tsx above the whole stream, specifically
+                  so it can participate in the same drag machinery every
+                  PeriodBlock already does — a separate DndContext there
+                  could never see drags originating in this one. */}
+              {adapter.removePlanning && <PendingActionsSection adapter={adapter} />}
+
               <div ref={futureButtonRef} className="flex justify-center" data-row-key={FUTURE_BUTTON_KEY}>
                 <button
                   onClick={() => setFuture((f) => f + 3)}

@@ -44,6 +44,11 @@ describe('useReferencesAdapter', () => {
     expect(result.current.addLabel).toBe('Add note')
   })
 
+  it('removePlanning is not implemented — References has no "pendientes por procesar" section yet (deferred, see tmp/flows/planning-scheduling-modal.md), so BlockPeriodStream never renders PendingActionsSection for this adapter (gated on `adapter.removePlanning` being present)', () => {
+    const { result } = renderHook(() => useReferencesAdapter(), { wrapper })
+    expect(result.current.removePlanning).toBeUndefined()
+  })
+
   it('usePeriod\'s filtered `items` array keeps a stable identity across re-renders with the same data — real bug, not theoretical', () => {
     // Confirmed live (Playwright, References tab): a first cut filtered
     // inline (`data?.items?.filter(...)`, a fresh array every call) and hit

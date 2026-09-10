@@ -205,4 +205,23 @@ export class TimeController {
   removePlanning(@CurrentUser() user: AccessTokenPayload, @Param('id') id: string) {
     return this.planning.remove(user.sub, id);
   }
+
+  /**
+   * Same delete, keyed by `blockId` — the "drag a planned row back to the
+   * pendientes section" gesture only ever has `blockId` on hand
+   * (`BlockListItem`, the frontend's own row shape, never carries a
+   * `Planning` row's own id). Declared under its own sub-path
+   * (`planning/by-block/:blockId`), not `planning/:blockId` — Nest matches
+   * by declaration order and `DELETE planning/:id` above already owns that
+   * exact shape for the OTHER key (a Planning row's own id); reusing it
+   * here would make the two deletes ambiguous by URL alone, indistinguishable
+   * without inspecting which kind of id the caller meant.
+   */
+  @Delete('planning/by-block/:blockId')
+  removePlanningByBlockId(
+    @CurrentUser() user: AccessTokenPayload,
+    @Param('blockId') blockId: string,
+  ) {
+    return this.planning.removeByBlockId(user.sub, blockId);
+  }
 }

@@ -48,6 +48,19 @@ export interface BlockAdapter {
     recurrence: string | null
   }): Promise<void>
 
+  /**
+   * Clears a block's Planning entirely — the "drag a planned row back to
+   * the pendientes/bandeja section" gesture (Samuel, 2026-09-18: "la
+   * bandeja es un target... lo devuelvo a la bandeja"), the inverse of
+   * `upsertPlanning`. Optional and Actions-only for now — `useNextActions`
+   * (the pendientes list this un-plans back into) only exists for Actions
+   * today; References/Journal have no equivalent list yet (deliberately
+   * deferred — see tmp/flows/planning-scheduling-modal.md's own note on
+   * why: "para éstas habrá que mirar los blueprints de GTD y sus
+   * módulos"), so a domain without a pendientes section simply omits this.
+   */
+  removePlanning?(blockId: string): Promise<void>
+
   /** Edits whatever fields this domain's row exposes — title, estimate, parentId, status. An adapter only implements the ones its own domain supports; BlockRow never calls a field an adapter didn't declare in its own onXChange props (see BlockRow's own prop contract). */
   update(params: { id: string; body: Record<string, unknown> }): Promise<void>
 

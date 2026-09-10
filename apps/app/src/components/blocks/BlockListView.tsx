@@ -51,24 +51,71 @@ export function BlockListView({
   anchor,
   scale = 'day',
   adapter,
+  source,
+  periodKeyOverride,
+  hideAddButton,
 }: {
   anchor: Date
   scale?: Granularity
   adapter: BlockAdapter
+  /**
+   * Overrides `adapter.usePeriod` as the row source — Samuel, 2026-09-18:
+   * the "pendientes por procesar" section (`PendingActionsSection`) needs
+   * this exact rendering/drag machinery (checkbox, right-click menu,
+   * inline edit, drag-OUT into a real period) for a list that isn't a
+   * calendar period at all (`useNextActions`, items with no Planning), so
+   * it has no `date`/`scale` `adapter.usePeriod` could even be called
+   * with. Rather than duplicate BlockListView's own ~450 lines for one
+   * different data source, this lets a caller supply the ALREADY-hydrated
+   * `{items, isLoading, isError}` a domain-specific hook produced, and
+   * skip calling `adapter.usePeriod` at all. `undefined` (the default)
+   * preserves the original behavior exactly.
+   */
+  source?: { items: BlockListItem[] | undefined; isLoading: boolean; isError: boolean }
+  /**
+   * Overrides the key this view registers itself under in the shared drag
+   * context (`RegisteredPeriod.key`) — normally derived from
+   * `scale:dateKey`, which only means something for an actual calendar
+   * period. `PendingActionsSection` passes a fixed key (`'pending'`) since
+   * `anchor` itself is a meaningless placeholder when `source` is set (see
+   * that component's own comment).
+   */
+  periodKeyOverride?: string
+  /**
+   * Suppresses the "+ Add" affordance regardless of what `adapter.addLabel`
+   * says — `PendingActionsSection` uses this: "add a new pendiente item
+   * directly here" has no product meaning (a pendiente is something that
+   * ALREADY exists, ordered but not yet planned; there's nothing to create
+   * into this specific view), but `adapter` is the same Actions adapter the
+   * rest of the stream uses, so its own `addLabel` can't be conditioned per
+   * caller without this override.
+   */
+  hideAddButton?: boolean
 }) {
   const activeWorkspaceId = useActiveWorkspaceId()
   const dateKey = toKey(anchor)
-  const periodKey = `${scale}:${dateKey}`
+  const periodKey = periodKeyOverride ?? `${scale}:${dateKey}`
 
   const showSubPeriods = useActionsPeriodStore((s) => s.showSubPeriods)
   const showCompleted = useActionsPeriodStore((s) => s.showCompleted)
 
-  const { items: data, isLoading, isError } = adapter.usePeriod({
+  // Called UNCONDITIONALLY, even when `source` is set — a ternary that
+  // skipped this call for some renders would violate the actual rules of
+  // hooks (adapter.usePeriod is itself a hook), not just trip up the
+  // linter. When `source` is present its result is simply discarded below
+  // in favor of `source` — React Query caches by `queryKey`
+  // (`['agenda', {date, scale, ...}]`, useAgenda's own key), so calling
+  // this with the same `dateKey`/`scale` every render (which it already is
+  // — `anchor` is a fixed placeholder in that caller, see
+  // PendingActionsSection's own comment) costs one real fetch total, not
+  // one per render, and the fetched-but-unused agenda page is small.
+  const fromAdapter = adapter.usePeriod({
     date: dateKey,
     scale,
     workspaceId: activeWorkspaceId ?? undefined,
     includeSubPeriods: showSubPeriods,
   })
+  const { items: data, isLoading, isError } = source ?? fromAdapter
 
   // BlockEditor needs the real Block.properties (body text, everything else
   // the item carries), which BlockListItem deliberately does not carry —
@@ -550,7 +597,7 @@ export function BlockListView({
           the adapter declares no `addLabel` (e.g. a list that's entirely
           system-generated rows) — see block-adapter.ts's own comment on
           `addLabel`/`create`. */}
-      {adapter.addLabel && (
+      {adapter.addLabel && !hideAddButton && (
         <button
           onClick={() => void handleAdd()}
           className="group mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600 dark:hover:bg-gray-800/60 dark:hover:text-gray-300"

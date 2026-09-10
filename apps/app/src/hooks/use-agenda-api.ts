@@ -120,6 +120,38 @@ export const useAgenda = (params: {
   })
 
 /**
+ * Everything ordered into Actions but never yet planned — `GET /agenda/next`,
+ * `AgendaService.nextActions`'s own doc comment for why this is a real,
+ * intentional list, not a defect. Built 2026-09-18 as the frontend half of a
+ * gap Samuel found: the endpoint already existed, but confirmed by grep,
+ * nothing in `apps/app` ever called it, so an ordered-but-unplanned item was
+ * genuinely invisible anywhere in the UI.
+ *
+ * Returns the exact `AgendaItem[]` shape `useAgenda` does (the backend
+ * widened `nextActions`'s own response for this reason) — these rows render
+ * through the SAME `BlockRow`/drag machinery every planned row already
+ * uses, via the References/Actions adapters, rather than a second bespoke
+ * list.
+ *
+ * `queryKey: ['agenda', 'next', ...]` — shares the `'agenda'` prefix with
+ * `useAgenda`'s own key on purpose: `useUpsertPlanning`/
+ * `useRemovePlanningByBlockId` both invalidate `queryKey: ['agenda']`
+ * (prefix match), so planning or un-planning an item here refetches this
+ * list too, without a second invalidation call anywhere needing to know
+ * this hook exists.
+ */
+export const useNextActions = (params: { workspaceId?: string }) =>
+  useQuery<{ items: AgendaItem[] }, Error>({
+    queryKey: ['agenda', 'next', params.workspaceId],
+    queryFn: () => {
+      const search = new URLSearchParams()
+      if (params.workspaceId) search.append('workspaceId', params.workspaceId)
+      const qs = search.toString()
+      return apiClient.get(`/agenda/next${qs ? `?${qs}` : ''}`)
+    },
+  })
+
+/**
  * Ticks one occurrence.
  *
  * Optimistic, because a checklist that waits for a round trip before the tick
