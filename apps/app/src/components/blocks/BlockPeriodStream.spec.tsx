@@ -873,6 +873,31 @@ describe('BlockPeriodStream', () => {
       expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
     })
 
+    it('renders ABOVE the two-column layout (group column + period column), never nested inside it — Samuel, 2026-09-20: "debería estar sobre ambos y... ambos elementos deberían moverse hacia abajo"', () => {
+      render(<BlockPeriodStream adapter={adapterWithPending} />)
+      const section = screen.getByText('Bandeja de acciones').closest('[data-period-drop-id="pending:all"]')!
+      // The real bug this test pins: before the fix, this section rendered
+      // INSIDE the two-column layout's own centered zone (a sibling of
+      // "Cargar más", both inside the SAME `.flex` div that also holds
+      // GroupingColumn) — so GroupingColumn's own `marginTop` (measured
+      // off "Cargar más" alone, `topOffsetPx`) never accounted for this
+      // section's real height sitting above it in that same column.
+      // `data-row-key="__future_button__"` is `futureButtonRef`'s own
+      // marker on "Cargar más"'s wrapper, which is ITSELF a `.flex` node
+      // (`flex justify-center`) — `.closest('.flex')` from it matches
+      // itself first (closest includes the starting element), so
+      // `.parentElement` skips past that self-match before climbing to
+      // find the two-column layout's own OUTER `.flex` div. If the
+      // section were still nested inside that outer div (the pre-fix
+      // bug — confirmed by re-running this exact assertion against the
+      // reverted code, which false-positived without the parentElement
+      // skip), `.contains` below would be true; the fix moves it to be a
+      // preceding sibling of that div instead, one level up.
+      const futureButtonWrapper = document.querySelector('[data-row-key="__future_button__"]')!
+      const twoColumnFlex = futureButtonWrapper.parentElement!.closest('.flex')!
+      expect(twoColumnFlex.contains(section)).toBe(false)
+    })
+
     it('does NOT render it when there are no items, even with removePlanning present — hidden by default per 2026-09-19\'s own spec', () => {
       useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
       render(<BlockPeriodStream adapter={adapterWithPending} />)

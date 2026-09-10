@@ -590,6 +590,36 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
         onDragEnd={onDragEnd}
       >
         <SortableContext items={sortableIds} strategy={sortingStrategy}>
+          {/* Bandeja de acciones sits ABOVE both zones of the three-zone
+              layout below (the group column AND the period column), not
+              inside the centered zone alone — Samuel, 2026-09-20: "la
+              sección... debería estar sobre ambos y cuando ésta aparece,
+              ambos elementos deberían moverse hacia abajo." Real bug this
+              fixes: `GroupingColumn`'s own `marginTop: topOffsetPx` is
+              measured off exactly ONE element (`futureButtonRef`, the
+              "Cargar más" button — see `topOffsetPx`'s own comment) on the
+              assumption that whatever sits above the period column is
+              also the thing GroupingColumn needs to align its own top
+              edge against. Putting PendingActionsSection INSIDE the
+              centered zone (its original position) added real height
+              ABOVE that measured element without `topOffsetPx` ever
+              knowing about it, so GroupingColumn kept aligning to where
+              "Cargar más" used to be, one section's height too high.
+              Moving it OUTSIDE both zones — full width, in normal
+              document flow, mirroring the centered column's own `max-w-3xl`
+              via its own wrapper below — sidesteps the whole offset
+              calculation instead of extending it: neither zone needs to
+              know this section exists, since both now start below it by
+              simple flow rather than by a number one of them measures and
+              the other doesn't. Still inside SortableContext (a context
+              provider, not a layout element) so PendingActionsSection
+              keeps participating in the same drag as every PeriodBlock. */}
+          {adapter.removePlanning && (
+            <div className="mx-auto max-w-3xl">
+              <PendingActionsSection adapter={adapter} />
+            </div>
+          )}
+
           {/* Three-zone layout so the existing centered column (middle)
               never moves when the group column (left) appears — see this
               file's Actions-only ancestor for the full alignment-math
@@ -610,16 +640,6 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
             </div>
 
             <div className="w-full max-w-3xl shrink-0 space-y-3">
-              {/* Only for adapters that actually support un-planning back
-                  into it (`removePlanning` — Actions today; see that
-                  method's own contract comment on why References/Journal
-                  omit it). Rendered INSIDE this DndContext/SortableContext,
-                  not in home/page.tsx above the whole stream, specifically
-                  so it can participate in the same drag machinery every
-                  PeriodBlock already does — a separate DndContext there
-                  could never see drags originating in this one. */}
-              {adapter.removePlanning && <PendingActionsSection adapter={adapter} />}
-
               <div ref={futureButtonRef} className="flex justify-center" data-row-key={FUTURE_BUTTON_KEY}>
                 <button
                   onClick={() => setFuture((f) => f + 3)}
