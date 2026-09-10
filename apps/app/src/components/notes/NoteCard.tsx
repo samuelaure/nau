@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Block, UpdateBlockDto } from '@9nau/types'
 import { cn } from '@9nau/ui/lib/utils'
-import { CheckSquare, BookOpen, Trash2 } from 'lucide-react'
+import { CheckSquare, BookOpen, Bookmark, Trash2 } from 'lucide-react'
 import { useDashboardStore } from '@/lib/state/dashboard-store'
 import { useUpdateNote, useDeleteNote } from '@/references/use-notes'
 import { useOrder } from '@/gtd/use-gtd'
@@ -171,12 +171,25 @@ export function NoteCard({ note }: NoteCardProps) {
             style={{ left: menuPosition.x, top: menuPosition.y, ...menuStyle }}
             className="fixed z-20 w-48 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
           >
-            {/* "Asignar type" — Samuel, 2026-09-17. GTD's own destination
-                vocabulary (useOrder, gtd.controller.ts's OrderBody):
-                'references' is this note's own current kind, so only
-                'actions'/'journal' are real, distinct destinations to
-                offer here — ordering into the type a note already is
-                would be a no-op with no visible effect. */}
+            {/* "Asignar type" — Samuel, 2026-09-17, corrected 2026-09-18.
+                GTD's own destination vocabulary (useOrder,
+                gtd.controller.ts's OrderBody): all THREE of
+                'actions'/'journal'/'references' are real, distinct
+                destinations — 'references' was wrongly omitted at first
+                on the assumption that a note already IS a
+                `references.note` in type, so ordering into it would be a
+                no-op. Wrong: type and tray membership are two different
+                facts. A note sitting in the general/root tray is still
+                `references.note` in type but has NOT been ordered — it's
+                still "somewhere to be decided", same as any other
+                captured item. Confirmed against
+                `packages/references/src/relations/gtd/contract.ts`'s own
+                doc comment: "References as default destination... this
+                is the one destination that never needs a suggestedType
+                at all to be correct" — the simplest of the three, not a
+                skippable one. Ordering here never mutates `type`
+                (`orderIntoReferences`'s own contract), only ends the
+                item's tray membership. */}
             <button
               onClick={() => {
                 setMenuPosition(null)
@@ -224,6 +237,30 @@ export function NoteCard({ note }: NoteCardProps) {
             >
               <BookOpen className="h-3.5 w-3.5" />
               Asignar como Journal
+            </button>
+            <button
+              onClick={() => {
+                setMenuPosition(null)
+                order.mutate(
+                  { blockId: note.id, destination: 'references', workspaceId: activeWorkspaceId ?? undefined },
+                  {
+                    onError: () =>
+                      notify({
+                        tone: 'error',
+                        message: 'No se pudo asignar como referencia.',
+                        action: {
+                          label: 'Reintentar',
+                          onClick: () =>
+                            order.mutate({ blockId: note.id, destination: 'references', workspaceId: activeWorkspaceId ?? undefined }),
+                        },
+                      }),
+                  },
+                )
+              }}
+              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
+            >
+              <Bookmark className="h-3.5 w-3.5" />
+              Asignar como Referencia
             </button>
             <button
               onClick={() => {

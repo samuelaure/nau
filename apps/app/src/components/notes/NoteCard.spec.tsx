@@ -161,10 +161,11 @@ describe('NoteCard', () => {
       fireEvent.contextMenu(screen.getByText('This is a test note.').closest('div[draggable]')!)
     }
 
-    it('right-click opens a menu with Asignar como Acción/Journal and Eliminar', () => {
+    it('right-click opens a menu with Asignar como Acción/Journal/Referencia and Eliminar', () => {
       openMenu()
       expect(screen.getByText('Asignar como Acción')).toBeInTheDocument()
       expect(screen.getByText('Asignar como Journal')).toBeInTheDocument()
+      expect(screen.getByText('Asignar como Referencia')).toBeInTheDocument()
       expect(screen.getByText('Eliminar')).toBeInTheDocument()
     })
 
@@ -183,6 +184,25 @@ describe('NoteCard', () => {
       expect(mockOrder).toHaveBeenCalledWith(
         { blockId: 'note-1', destination: 'journal', workspaceId: undefined },
         expect.anything(),
+      )
+    })
+
+    it('"Asignar como Referencia" calls useOrder with destination: references — real bug found 2026-09-18: originally omitted on the wrong assumption that a note already IS references.note in type, so ordering into it would be a no-op; type and tray membership are different facts, a note in the root tray is still un-ordered', () => {
+      openMenu()
+      fireEvent.click(screen.getByText('Asignar como Referencia'))
+      expect(mockOrder).toHaveBeenCalledWith(
+        { blockId: 'note-1', destination: 'references', workspaceId: undefined },
+        expect.anything(),
+      )
+    })
+
+    it('a failed "Asignar como Referencia" notifies with a retry that re-issues the same order call', () => {
+      openMenu()
+      fireEvent.click(screen.getByText('Asignar como Referencia'))
+      const [, callbacks] = mockOrder.mock.calls[0]
+      callbacks.onError()
+      expect(notifyMock).toHaveBeenCalledWith(
+        expect.objectContaining({ tone: 'error', message: 'No se pudo asignar como referencia.' }),
       )
     })
 
