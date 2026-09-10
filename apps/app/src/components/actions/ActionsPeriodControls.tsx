@@ -4,7 +4,9 @@ import { Layers, CheckSquare, Inbox } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { GRANULARITIES } from '@/actions/periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { useNextActions } from '@/hooks/use-agenda-api'
+import { useActionsAdapter } from './use-actions-adapter'
+import { useReferencesAdapter } from '@/references/use-references-adapter'
+import type { BlockAdapter } from '@/components/blocks/block-adapter'
 import {
   useActionsPeriodStore,
   resolvePendingSectionState,
@@ -41,7 +43,7 @@ import {
  * `PeriodBlock`'s own drill-down centres on the specific block clicked
  * rather than resetting to now.
  */
-export function ActionsPeriodControls() {
+export function ActionsPeriodControls({ activeTab }: { activeTab: 'acciones' | 'references' }) {
   const scale = useActionsPeriodStore((s) => s.scale)
   const navigate = useActionsPeriodStore((s) => s.navigate)
   const center = useActionsPeriodStore((s) => s.center)
@@ -49,6 +51,16 @@ export function ActionsPeriodControls() {
   const setShowSubPeriods = useActionsPeriodStore((s) => s.setShowSubPeriods)
   const showCompleted = useActionsPeriodStore((s) => s.showCompleted)
   const setShowCompleted = useActionsPeriodStore((s) => s.setShowCompleted)
+
+  // Both called unconditionally (rules of hooks) — only one's result is
+  // actually used, picked by `activeTab` below. Same "call every domain
+  // hook, pick the active one" shape this component already needs since it
+  // is shared between two tabs (home/page.tsx's own `tabControls`) rather
+  // than mounted once per domain the way ActionsPeriodStream/
+  // ReferencesPeriodStream each own a single adapter.
+  const actionsAdapter = useActionsAdapter()
+  const referencesAdapter = useReferencesAdapter()
+  const adapter: BlockAdapter = activeTab === 'references' ? referencesAdapter : actionsAdapter
 
   return (
     <div className="flex items-center gap-1.5">
@@ -98,7 +110,7 @@ export function ActionsPeriodControls() {
         <CheckSquare className="h-4 w-4" />
       </button>
 
-      <InboxToggle />
+      <InboxToggle adapter={adapter} />
     </div>
   )
 }
@@ -125,17 +137,29 @@ export function ActionsPeriodControls() {
  * `nextPendingSectionStateFromHeaderClick`'s own comment for why the two
  * are deliberately different cycles) can never compute two different
  * answers from the same click.
+ *
+ * Takes `adapter` as a prop (not its own `useNextActions()` call) since
+ * 2026-09-20 — Samuel: "quiero la misma función de inbox en References."
+ * Reading `useNextActions` directly here had the exact same bug
+ * `PendingActionsSection` itself had before that fix: unfiltered by kind,
+ * so this icon's badge would count BOTH Actions and References items no
+ * matter which tab was active, labeled "bandeja de acciones" even while
+ * showing References' own inbox. `ActionsPeriodControls` (this icon's only
+ * caller) already resolves the right adapter for the active tab — this
+ * component just reads `adapter.usePending`/`adapter.pendingLabel` instead
+ * of assuming Actions.
  */
-function InboxToggle() {
+function InboxToggle({ adapter }: { adapter: BlockAdapter }) {
   const workspaceId = useActiveWorkspaceId()
   const override = useActionsPeriodStore((s) => s.pendingSectionOverride)
   const setOverride = useActionsPeriodStore((s) => s.setPendingSectionOverride)
 
-  const { data } = useNextActions({ workspaceId: workspaceId ?? undefined })
-  const count = data?.items.length ?? 0
+  const { items } = adapter.usePending?.({ workspaceId: workspaceId ?? undefined }) ?? { items: undefined }
+  const count = items?.length ?? 0
   const hasItems = count > 0
 
   const state = resolvePendingSectionState(hasItems, override)
+  const label = adapter.pendingLabel.toLowerCase()
 
   return (
     <button
@@ -147,12 +171,12 @@ function InboxToggle() {
       // actually does, per the 2-cycle) is the honest label for that case.
       title={
         !hasItems
-          ? (state === 'hidden' ? 'Mostrar bandeja de acciones' : 'Ocultar bandeja de acciones')
+          ? (state === 'hidden' ? `Mostrar ${label}` : `Ocultar ${label}`)
           : state === 'expanded'
-            ? 'Retraer bandeja de acciones'
+            ? `Retraer ${label}`
             : state === 'collapsed'
-              ? 'Ocultar bandeja de acciones'
-              : 'Mostrar bandeja de acciones'
+              ? `Ocultar ${label}`
+              : `Mostrar ${label}`
       }
       className={cn(
         'relative rounded-md p-1.5 transition-colors',

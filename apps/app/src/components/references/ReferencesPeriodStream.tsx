@@ -7,11 +7,12 @@ import { useReferencesAdapter } from '@/references/use-references-adapter'
  * References' own period stream — the References-tab counterpart to
  * `components/actions/ActionsPeriodStream.tsx`. Samuel, 2026-09-16: "Poder
  * ver las 'references para revisar' por periodo, moverlas, gestionarlas...
- * exactamente como con actions." Not yet mounted anywhere (no References tab
- * exists in `home/page.tsx` yet — see
- * tmp/flows/planning-scheduling-modal.md's own "not implemented" list for
- * what wiring this up requires); this file exists so the next session
- * mounts it directly rather than re-deriving the one-line wrapper.
+ * exactamente como con actions." Mounted in `home/page.tsx`'s References tab.
+ * As of 2026-09-20, `useReferencesAdapter` implements `removePlanning` and
+ * `usePending` too, so "Bandeja de acciones" (`BlockPeriodStream`'s own
+ * `PendingActionsSection`) now renders here exactly as it does for Actions —
+ * no References-specific wiring needed, since `BlockPeriodStream` was
+ * already domain-agnostic and only the adapter was missing these two methods.
  */
 export function ReferencesPeriodStream() {
   const adapter = useReferencesAdapter()

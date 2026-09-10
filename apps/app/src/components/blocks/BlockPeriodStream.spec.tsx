@@ -7,17 +7,11 @@ import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { usePeriodAt, usePeriodsIn } from '@/core/periods/use-periods'
 import { notify } from '@/core/notifications/notifications-store'
 import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
-import { useNextActions } from '@/hooks/use-agenda-api'
 
 jest.mock('@/core/identity/workspace-store')
 jest.mock('@/core/periods/use-periods')
 jest.mock('@/core/notifications/notifications-store', () => ({ notify: jest.fn() }))
 jest.mock('@/components/editor/BlockEditor', () => ({ BlockEditor: () => null }))
-// PendingActionsSection's own data source — mocked at the module level (not
-// routed through `adapter` the way usePeriod is) since useNextActions is a
-// standalone hook `PendingActionsSection` calls directly, not part of the
-// BlockAdapter contract.
-jest.mock('@/hooks/use-agenda-api', () => ({ useNextActions: jest.fn() }))
 
 /**
  * Integration-level: real BlockPeriodStream + real PeriodBlock + real
@@ -48,7 +42,6 @@ const useActiveWorkspaceIdMock = useActiveWorkspaceId as jest.Mock
 const usePeriodAtMock = usePeriodAt as jest.Mock
 const usePeriodsInMock = usePeriodsIn as jest.Mock
 const notifyMock = notify as jest.Mock
-const useNextActionsMock = useNextActions as jest.Mock
 
 const makeBlockItem = (overrides: Partial<BlockListItem> = {}): BlockListItem => ({
   blockId: 'action-1',
@@ -97,9 +90,10 @@ const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 100, wid
 // reference" contract, retriggering BlockListView's own
 // `useEffect(..., [data])` every render, which re-registers with the drag
 // context, which re-renders — an infinite loop, confirmed live: the first
-// draft of the useNextActions mock below returned a fresh literal inline
-// and hung this entire suite with zero test output).
-const EMPTY_NEXT_ACTIONS = { data: { items: [] as BlockListItem[] }, isLoading: false }
+// draft of the mock below returned a fresh literal inline and hung this
+// entire suite with zero test output). Same array reused across renders —
+// not recreated per `adapter.usePending()` call — for the identical reason.
+const EMPTY_PENDING_ITEMS: BlockListItem[] = []
 
 let capturedHandlers: { onDragStart: (e: any) => void; onDragMove: (e: any) => void; onDragEnd: (e: any) => void } | null =
   null
@@ -158,6 +152,8 @@ describe('BlockPeriodStream', () => {
   let adapter: BlockAdapter
   /** date (YYYY-MM-DD) -> the BlockListItem list adapter.usePeriod should answer for that day. Every BlockListView instance queries its own day independently, so the mock has to route by the query's own `date` param rather than return one fixed value. */
   let agendaByDay: Map<string, BlockListItem[]>
+  /** What `adapter.usePending()` answers — PendingActionsSection's own data source, per-adapter now (2026-09-20's own generalization) rather than a hardcoded useNextActions mock. */
+  let pendingItems: BlockListItem[]
 
   beforeEach(() => {
     // Local noon on 2026-06-15, not a fixed UTC instant — BlockPeriodStream's
@@ -193,7 +189,7 @@ describe('BlockPeriodStream', () => {
       pendingSectionOverride: null,
       pendingSectionOverrideDate: null,
     })
-    useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
+    pendingItems = EMPTY_PENDING_ITEMS
 
     setCompletion = jest.fn().mockResolvedValue(undefined)
     reorder = jest.fn().mockResolvedValue(undefined)
@@ -232,6 +228,7 @@ describe('BlockPeriodStream', () => {
         if (!agendaCache.has(date)) agendaCache.set(date, agendaByDay.get(date) ?? [])
         return { items: agendaCache.get(date), isLoading: false, isError: false }
       },
+      usePending: () => ({ items: pendingItems, isLoading: false }),
       setCompletion: (...args) => setCompletion(...args),
       reorder: (...args) => reorder(...args),
       upsertPlanning: (...args) => upsertPlanning(...args),
@@ -240,6 +237,7 @@ describe('BlockPeriodStream', () => {
       create: (...args) => create(...args),
       useAllBlocks: () => ({ blocksById: new Map() }),
       addLabel: 'Add action',
+      pendingLabel: 'Bandeja de acciones',
     }
 
     const periodCache = new Map<string, ReturnType<typeof makePeriod>>()
@@ -893,17 +891,14 @@ describe('BlockPeriodStream', () => {
     // render guard), and every OTHER describe block in this file
     // deliberately omits it so PendingActionsSection never renders there,
     // keeping their own DOM assertions unaffected by this section's extra
-    // markup. Also gives useNextActions a real item — the section renders
+    // markup. Also gives `usePending` a real item — the section renders
     // nothing at all when empty (2026-09-19's own "oculta por default sin
     // items" rule), so the drag tests below need something to drag out of it.
     let adapterWithPending: BlockAdapter
 
     beforeEach(() => {
+      pendingItems = [makeBlockItem({ blockId: 'pending-1', title: 'Pending item', occurrenceAt: '2026-01-01T00:00:00.000Z' })]
       adapterWithPending = { ...adapter, removePlanning: (...args) => removePlanning(...args) }
-      useNextActionsMock.mockReturnValue({
-        data: { items: [makeBlockItem({ blockId: 'pending-1', title: 'Pending item', occurrenceAt: '2026-01-01T00:00:00.000Z' })] },
-        isLoading: false,
-      })
     })
 
     it('renders "Bandeja de acciones" when the adapter supports removePlanning and there are items', () => {
@@ -962,7 +957,7 @@ describe('BlockPeriodStream', () => {
     })
 
     it('does NOT render it when there are no items, even with removePlanning present — hidden by default per 2026-09-19\'s own spec', () => {
-      useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
+      pendingItems = EMPTY_PENDING_ITEMS
       render(<BlockPeriodStream adapter={adapterWithPending} />)
       expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
     })

@@ -52,14 +52,33 @@ export interface BlockAdapter {
    * Clears a block's Planning entirely — the "drag a planned row back to
    * the pendientes/bandeja section" gesture (Samuel, 2026-09-18: "la
    * bandeja es un target... lo devuelvo a la bandeja"), the inverse of
-   * `upsertPlanning`. Optional and Actions-only for now — `useNextActions`
-   * (the pendientes list this un-plans back into) only exists for Actions
-   * today; References/Journal have no equivalent list yet (deliberately
-   * deferred — see tmp/flows/planning-scheduling-modal.md's own note on
-   * why: "para éstas habrá que mirar los blueprints de GTD y sus
-   * módulos"), so a domain without a pendientes section simply omits this.
+   * `upsertPlanning`. Optional — a domain without a "Bandeja de acciones"
+   * equivalent (nothing meaningful to un-schedule back into, e.g. a future
+   * read-only or system-generated adapter) simply omits both this and
+   * `usePending` below; `PendingActionsSection` gates its own rendering on
+   * `removePlanning` being present (`BlockPeriodStream`'s own render guard).
    */
   removePlanning?(blockId: string): Promise<void>
+
+  /**
+   * Every item THIS domain ordered but never gave a `Planning` — the
+   * "Bandeja de acciones" section's own data source. Samuel, 2026-09-20:
+   * "quiero la misma función de inbox en References. Esta función es ahora
+   * parte del componente" — `PendingActionsSection` is domain-agnostic
+   * already (same generalization `BlockListView`/`Planning` went through),
+   * so the one piece that was still Actions-only was this query:
+   * `useNextActions` (`GET /agenda/next`) returns EVERY schedulable kind
+   * mixed together, not filtered per-domain server-side — each adapter
+   * wraps it and filters client-side to its own kind, the exact same
+   * pattern `usePeriod` already uses (References' own `usePeriod` filters
+   * to `references.note`, Actions' to nothing since `/agenda` itself is
+   * Actions' only caller there). Optional alongside `removePlanning` —
+   * present together or absent together.
+   */
+  usePending?(params: { workspaceId?: string }): {
+    items: BlockListItem[] | undefined
+    isLoading: boolean
+  }
 
   /** Edits whatever fields this domain's row exposes — title, estimate, parentId, status. An adapter only implements the ones its own domain supports; BlockRow never calls a field an adapter didn't declare in its own onXChange props (see BlockRow's own prop contract). */
   update(params: { id: string; body: Record<string, unknown> }): Promise<void>
@@ -91,4 +110,18 @@ export interface BlockAdapter {
    * referencia'` are real examples, not placeholders to fill in later.
    */
   addLabel: string | null
+
+  /**
+   * Header text for the "Bandeja de..." section (`PendingActionsSection`) —
+   * same per-domain-copy pattern `addLabel` already establishes. Samuel,
+   * 2026-09-20, when asked whether this section's label should stay one
+   * shared string or vary per domain: "per-domain label" — "Bandeja de
+   * acciones" for Actions, "Bandeja de referencias" for References, etc.
+   * Required (not optional like `addLabel`) precisely BECAUSE it's only
+   * ever read when `usePending`/`removePlanning` are both present — an
+   * adapter implementing the bandeja pair has no reason to also omit its
+   * own label, so there's no valid "present the section but skip its own
+   * name" state for this one to express via `undefined`.
+   */
+  pendingLabel: string
 }

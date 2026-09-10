@@ -5,6 +5,7 @@ import {
   useAgenda,
   useSetCompletion,
   useReorderAgenda,
+  useNextActions,
 } from '@/hooks/use-agenda-api'
 import { useUpsertPlanning, useRemovePlanningByBlockId } from '@/hooks/use-schedule-api'
 import {
@@ -87,6 +88,22 @@ export function useActionsAdapter(): BlockAdapter {
     removePlanning: async (blockId) => {
       await removePlanningByBlockId.mutateAsync(blockId)
     },
+    usePending: (params) => {
+      // `GET /agenda/next` mixes every schedulable kind together (same as
+      // `/agenda` itself — agenda.service.ts's own `schedulableTypes()` is
+      // capability-driven, never per-domain), so this filters to Actions'
+      // own kind client-side — the identical pattern References' own
+      // `usePeriod` already uses for `references.note` (use-references-
+      // adapter.ts). Samuel, 2026-09-20: "no es Actions-only... Actions,
+      // References, Journal y Finance lo usarán de la misma forma."
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      const { data, isLoading } = useNextActions(params)
+      const items = React.useMemo(
+        () => (data?.items as BlockListItem[] | undefined)?.filter((i) => i.type === 'actions.item'),
+        [data?.items],
+      )
+      return { items, isLoading }
+    },
     update: async ({ id, body }) => {
       await updateActionItem.mutateAsync({ id, body })
     },
@@ -99,5 +116,6 @@ export function useActionsAdapter(): BlockAdapter {
     },
     useAllBlocks: () => ({ blocksById }),
     addLabel: 'Add action',
+    pendingLabel: 'Bandeja de acciones',
   }
 }

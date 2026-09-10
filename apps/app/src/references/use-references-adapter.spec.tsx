@@ -44,9 +44,31 @@ describe('useReferencesAdapter', () => {
     expect(result.current.addLabel).toBe('Add note')
   })
 
-  it('removePlanning is not implemented — References has no "pendientes por procesar" section yet (deferred, see tmp/flows/planning-scheduling-modal.md), so BlockPeriodStream never renders PendingActionsSection for this adapter (gated on `adapter.removePlanning` being present)', () => {
+  it('removePlanning IS implemented — Samuel, 2026-09-20: "quiero la misma función de inbox en References. Esta función es ahora parte del componente" — reverses the earlier deferral (this exact test used to assert the opposite): Planning is domain-agnostic (any blockId), so DELETE /time/planning/by-block/:blockId works for a references.note exactly as it does for an actions.item, no domain-specific logic needed', async () => {
+    libApiClientMock.delete.mockResolvedValue({ success: true })
     const { result } = renderHook(() => useReferencesAdapter(), { wrapper })
-    expect(result.current.removePlanning).toBeUndefined()
+    expect(result.current.removePlanning).toBeDefined()
+    await result.current.removePlanning!('note-1')
+    expect(libApiClientMock.delete).toHaveBeenCalledWith('/time/planning/by-block/note-1')
+  })
+
+  it('usePending filters /agenda/next\'s own mixed-kind items down to references.note — the same client-side filter usePeriod already applies, not a References-specific endpoint', () => {
+    libApiClientMock.get.mockResolvedValue({
+      items: [
+        { blockId: 'note-1', type: 'references.note', title: 'A note' },
+        { blockId: 'action-1', type: 'actions.item', title: 'An action' },
+      ],
+    })
+    const { result } = renderHook(() => useReferencesAdapter(), { wrapper })
+    const { result: pendingResult } = renderHook(
+      () => result.current.usePending!({ workspaceId: 'ws-1' }),
+      { wrapper },
+    )
+    return waitFor(() => {
+      expect(pendingResult.current.items).toEqual([
+        expect.objectContaining({ blockId: 'note-1', type: 'references.note' }),
+      ])
+    })
   })
 
   it('usePeriod\'s filtered `items` array keeps a stable identity across re-renders with the same data — real bug, not theoretical', () => {

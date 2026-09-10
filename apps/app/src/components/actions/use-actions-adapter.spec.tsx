@@ -93,6 +93,26 @@ describe('useActionsAdapter', () => {
     expect(libApiClientMock.delete).toHaveBeenCalledWith('/time/planning/by-block/a-1')
   })
 
+  it('usePending filters /agenda/next\'s own mixed-kind items down to actions.item — Samuel, 2026-09-20: "no es Actions-only" — the same client-side filter References\' own usePending applies for references.note, mirrored here', async () => {
+    libApiClientMock.get.mockResolvedValue({
+      items: [
+        { blockId: 'a-1', type: 'actions.item', title: 'An action' },
+        { blockId: 'note-1', type: 'references.note', title: 'A note' },
+      ],
+    })
+    const { result } = renderHook(() => useActionsAdapter(), { wrapper })
+    expect(result.current.usePending).toBeDefined()
+    const { result: pendingResult } = renderHook(
+      () => result.current.usePending!({ workspaceId: 'ws-1' }),
+      { wrapper },
+    )
+    await waitFor(() => {
+      expect(pendingResult.current.items).toEqual([
+        expect.objectContaining({ blockId: 'a-1', type: 'actions.item' }),
+      ])
+    })
+  })
+
   it('update patches /actions/items/:id', async () => {
     coreApiClientMock.patch.mockResolvedValue({ id: 'a-1' })
     const { result } = renderHook(() => useActionsAdapter(), { wrapper })

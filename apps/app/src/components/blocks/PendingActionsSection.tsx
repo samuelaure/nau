@@ -4,7 +4,6 @@ import * as React from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { ChevronDown, ChevronRight, Inbox } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
-import { useNextActions } from '@/hooks/use-agenda-api'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { useActionsPeriodStore, resolvePendingSectionState, nextPendingSectionStateFromHeaderClick } from '@/components/actions/actions-period-store'
 import { BlockListView } from './BlockListView'
@@ -73,8 +72,20 @@ export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
   const override = useActionsPeriodStore((s) => s.pendingSectionOverride)
   const setOverride = useActionsPeriodStore((s) => s.setPendingSectionOverride)
 
-  const { data, isLoading } = useNextActions({ workspaceId: workspaceId ?? undefined })
-  const count = data?.items.length ?? 0
+  // Samuel, 2026-09-20: "no es Actions-only... Actions, References,
+  // Journal y Finance lo usarán de la misma forma" — this used to call
+  // `useNextActions` directly (Actions' own hook, unfiltered by kind),
+  // which is exactly the piece that stayed hardcoded to Actions while
+  // `BlockListView`/`Planning` already generalized around it. Each
+  // adapter's own `usePending` wraps that same query and filters to its
+  // own kind (`useActionsAdapter`/`useReferencesAdapter`'s own comments on
+  // `usePending` have the full reasoning) — this component now only reads
+  // whichever domain's adapter it was given, same as every other method here.
+  const { items, isLoading } = adapter.usePending?.({ workspaceId: workspaceId ?? undefined }) ?? {
+    items: undefined,
+    isLoading: false,
+  }
+  const count = items?.length ?? 0
   const hasItems = count > 0
 
   const state = resolvePendingSectionState(hasItems, override)
@@ -118,7 +129,7 @@ export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
           />
           <Inbox className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500" />
           <span className="text-sm font-bold text-amber-800 dark:text-amber-300">
-            Bandeja de acciones
+            {adapter.pendingLabel}
           </span>
           {count > 0 && (
             <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-800/60 dark:text-amber-200">
@@ -136,7 +147,7 @@ export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
             <BlockListView
               anchor={PLACEHOLDER_ANCHOR}
               adapter={adapter}
-              source={{ items: data?.items, isLoading, isError: false }}
+              source={{ items, isLoading, isError: false }}
               periodKeyOverride="pending"
               hideAddButton
             />

@@ -109,13 +109,10 @@ export default function HomePage() {
   const isError = notesError || trayError
 
   // "Acciones (#)" badge — Samuel, 2026-09-18: a count per tab wherever
-  // that tab's own "bandeja" has entries. Actions-only for now
-  // (References/Journal have no equivalent pendientes list yet —
-  // deliberately deferred, see tmp/flows/planning-scheduling-modal.md).
-  // Always fetched (not gated on `activeTab === 'acciones'`) since the
-  // badge needs to show even while looking at a DIFFERENT tab — that's the
-  // whole point of a badge, catching attention before someone switches
-  // there on their own.
+  // that tab's own "bandeja" has entries. Always fetched (not gated on
+  // `activeTab === 'acciones'`) since the badge needs to show even while
+  // looking at a DIFFERENT tab — that's the whole point of a badge,
+  // catching attention before someone switches there on their own.
   //
   // Hidden from the TAB LABEL specifically while Acciones is the active
   // tab — Samuel, 2026-09-19: "cuando el usuario está en otra tab, el tab
@@ -126,8 +123,16 @@ export default function HomePage() {
   // `InboxToggle` (mounted in `tabControls` below, only while this tab is
   // active), so the same number is never shown in two places on screen at
   // once.
+  //
+  // `useNextActions`/`GET /agenda/next` mixes every schedulable kind
+  // together (same root cause `PendingActionsSection`'s own 2026-09-20
+  // generalization fixed) — filtered to `actions.item` here since this
+  // badge is specifically the ACCIONES tab's own count, not a cross-domain
+  // total; a References note ordered-but-unscheduled shouldn't inflate the
+  // "Acciones (#)" label.
   const { data: nextActionsData } = useNextActions({ workspaceId: activeWorkspaceId ?? undefined })
-  const actionsBadgeCount = activeTab === 'acciones' ? 0 : (nextActionsData?.items.length ?? 0)
+  const actionsBadgeCount =
+    activeTab === 'acciones' ? 0 : (nextActionsData?.items.filter((i) => i.type === 'actions.item').length ?? 0)
 
   const homeTabs = useMemo<Array<ContentTabDef<HomeTab>>>(
     () =>
@@ -166,7 +171,11 @@ export default function HomePage() {
             // period regardless of which domain hydrates it (2026-09-11),
             // per BlockListView.tsx's own comment on why one shared store
             // is the right default until a real need says otherwise.
-            <ActionsPeriodControls />
+            // `activeTab` tells it which adapter's own `usePending`/
+            // `pendingLabel` its InboxToggle should read (2026-09-20's own
+            // bandeja generalization) — without it, the icon would keep
+            // reading Actions' own data and label even on the References tab.
+            <ActionsPeriodControls activeTab={activeTab} />
           ) : undefined
         }
         breadcrumb={<Breadcrumb items={[{ id: 'home', label: 'Inicio', onClick: () => {} }]} />}

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useAgenda, useSetCompletion, useReorderAgenda } from '@/hooks/use-agenda-api'
-import { useUpsertPlanning } from '@/hooks/use-schedule-api'
+import { useAgenda, useSetCompletion, useReorderAgenda, useNextActions } from '@/hooks/use-agenda-api'
+import { useUpsertPlanning, useRemovePlanningByBlockId } from '@/hooks/use-schedule-api'
 import { useCreateNote, useUpdateNote, useDeleteNote, useGetNotes } from './use-notes'
 
 /**
@@ -60,6 +60,7 @@ export function useReferencesAdapter(): BlockAdapter {
   const setCompletion = useSetCompletion()
   const reorder = useReorderAgenda()
   const upsertPlanning = useUpsertPlanning()
+  const removePlanningByBlockId = useRemovePlanningByBlockId()
   const createNote = useCreateNote()
   const updateNote = useUpdateNote(activeWorkspaceId ?? null)
   const deleteNote = useDeleteNote(activeWorkspaceId ?? null)
@@ -112,6 +113,25 @@ export function useReferencesAdapter(): BlockAdapter {
     upsertPlanning: async (params) => {
       await upsertPlanning.mutateAsync(params)
     },
+    removePlanning: async (blockId) => {
+      await removePlanningByBlockId.mutateAsync(blockId)
+    },
+    usePending: (params) => {
+      // Same generalization as `usePeriod` above (filters `/agenda`'s own
+      // mixed-kind response to `references.note` client-side) applied to
+      // `/agenda/next` — Samuel, 2026-09-20: "quiero la misma función de
+      // inbox en References. Esta función es ahora parte del componente."
+      // See `useActionsAdapter`'s own `usePending` (use-actions-adapter.ts)
+      // for the twin implementation and the shared root comment on why
+      // this filtering is per-adapter, not per-domain-in-the-backend.
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      const { data, isLoading } = useNextActions(params)
+      const items = React.useMemo(
+        () => (data?.items as BlockListItem[] | undefined)?.filter((i) => i.type === REFERENCES_NOTE_KIND),
+        [data?.items],
+      )
+      return { items, isLoading }
+    },
     update: async ({ id, body }) => {
       // A note has no `text` field — `BlockRow`'s own `onTitleChange` sends
       // `{text}`, same key Actions' items use, so this maps it onto
@@ -158,5 +178,6 @@ export function useReferencesAdapter(): BlockAdapter {
     // a note's own content guard with a placeholder, the same way Actions'
     // own empty `text: ''` needed no such placeholder.
     addLabel: 'Add note',
+    pendingLabel: 'Bandeja de referencias',
   }
 }

@@ -20,6 +20,7 @@ const dummyAdapter: BlockAdapter = {
   upsertPlanning: async () => {},
   update: async () => {},
   addLabel: null,
+  pendingLabel: 'Bandeja de acciones',
 }
 
 jest.mock('@/core/periods/use-periods')

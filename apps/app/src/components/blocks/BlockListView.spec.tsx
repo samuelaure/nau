@@ -116,6 +116,7 @@ describe('BlockListView', () => {
       create: (...args) => create(...args),
       useAllBlocks: () => ({ blocksById }),
       addLabel: 'Add action',
+      pendingLabel: 'Bandeja de acciones',
     }
 
     useActiveWorkspaceIdMock.mockReturnValue('ws-1')
