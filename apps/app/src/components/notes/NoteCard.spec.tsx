@@ -161,44 +161,44 @@ describe('NoteCard', () => {
       fireEvent.contextMenu(screen.getByText('This is a test note.').closest('div[draggable]')!)
     }
 
-    it('right-click opens a menu with Asignar como Acción/Journal/Referencia and Eliminar', () => {
+    it('right-click opens a menu with Es Acción/Journal/Referencia and Eliminar', () => {
       openMenu()
-      expect(screen.getByText('Asignar como Acción')).toBeInTheDocument()
-      expect(screen.getByText('Asignar como Journal')).toBeInTheDocument()
-      expect(screen.getByText('Asignar como Referencia')).toBeInTheDocument()
+      expect(screen.getByText('Es Acción')).toBeInTheDocument()
+      expect(screen.getByText('Es Journal')).toBeInTheDocument()
+      expect(screen.getByText('Es Referencia')).toBeInTheDocument()
       expect(screen.getByText('Eliminar')).toBeInTheDocument()
     })
 
-    it('"Asignar como Acción" calls useOrder with destination: actions', () => {
+    it('"Es Acción" calls useOrder with destination: actions', () => {
       openMenu()
-      fireEvent.click(screen.getByText('Asignar como Acción'))
+      fireEvent.click(screen.getByText('Es Acción'))
       expect(mockOrder).toHaveBeenCalledWith(
         { blockId: 'note-1', destination: 'actions', workspaceId: undefined },
         expect.anything(),
       )
     })
 
-    it('"Asignar como Journal" calls useOrder with destination: journal', () => {
+    it('"Es Journal" calls useOrder with destination: journal', () => {
       openMenu()
-      fireEvent.click(screen.getByText('Asignar como Journal'))
+      fireEvent.click(screen.getByText('Es Journal'))
       expect(mockOrder).toHaveBeenCalledWith(
         { blockId: 'note-1', destination: 'journal', workspaceId: undefined },
         expect.anything(),
       )
     })
 
-    it('"Asignar como Referencia" calls useOrder with destination: references — real bug found 2026-09-18: originally omitted on the wrong assumption that a note already IS references.note in type, so ordering into it would be a no-op; type and tray membership are different facts, a note in the root tray is still un-ordered', () => {
+    it('"Es Referencia" calls useOrder with destination: references — real bug found 2026-09-18: originally omitted on the wrong assumption that a note already IS references.note in type, so ordering into it would be a no-op; type and tray membership are different facts, a note in the root tray is still un-ordered', () => {
       openMenu()
-      fireEvent.click(screen.getByText('Asignar como Referencia'))
+      fireEvent.click(screen.getByText('Es Referencia'))
       expect(mockOrder).toHaveBeenCalledWith(
         { blockId: 'note-1', destination: 'references', workspaceId: undefined },
         expect.anything(),
       )
     })
 
-    it('a failed "Asignar como Referencia" notifies with a retry that re-issues the same order call', () => {
+    it('a failed "Es Referencia" notifies with a retry that re-issues the same order call', () => {
       openMenu()
-      fireEvent.click(screen.getByText('Asignar como Referencia'))
+      fireEvent.click(screen.getByText('Es Referencia'))
       const [, callbacks] = mockOrder.mock.calls[0]
       callbacks.onError()
       expect(notifyMock).toHaveBeenCalledWith(
@@ -206,9 +206,9 @@ describe('NoteCard', () => {
       )
     })
 
-    it('a failed "Asignar como Acción" notifies with a retry that re-issues the same order call', () => {
+    it('a failed "Es Acción" notifies with a retry that re-issues the same order call', () => {
       openMenu()
-      fireEvent.click(screen.getByText('Asignar como Acción'))
+      fireEvent.click(screen.getByText('Es Acción'))
       const [, callbacks] = mockOrder.mock.calls[0]
       callbacks.onError()
       expect(notifyMock).toHaveBeenCalledWith(
@@ -226,7 +226,7 @@ describe('NoteCard', () => {
       openMenu()
       expect(screen.getByText('Eliminar')).toBeInTheDocument()
       fireEvent.mouseDown(document.body)
-      expect(screen.queryByText('Asignar como Acción')).not.toBeInTheDocument()
+      expect(screen.queryByText('Es Acción')).not.toBeInTheDocument()
     })
   })
 })

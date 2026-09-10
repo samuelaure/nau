@@ -153,7 +153,7 @@ export function NoteCard({ note }: NoteCardProps) {
         </div>
       )}
 
-      {/* Right-click menu — Asignar como Acción/Journal, Eliminar. Portaled
+      {/* Right-click menu — Es Acción/Journal, Eliminar. Portaled
           to document.body, not a sibling here — this card sits inside
           `NoteGrid`'s own masonry/grid layout, which (like ActionRow.tsx's
           own dnd-kit transform) is a real risk of becoming a `position:
@@ -171,8 +171,10 @@ export function NoteCard({ note }: NoteCardProps) {
             style={{ left: menuPosition.x, top: menuPosition.y, ...menuStyle }}
             className="fixed z-20 w-48 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
           >
-            {/* "Asignar type" — Samuel, 2026-09-17, corrected 2026-09-18.
-                GTD's own destination vocabulary (useOrder,
+            {/* "Es {type}" — Samuel, 2026-09-17, corrected 2026-09-18,
+                relabeled "Asignar como X" -> "Es X" 2026-09-20 (shorter,
+                reads as stating what the note IS about to become, not an
+                action verb). GTD's own destination vocabulary (useOrder,
                 gtd.controller.ts's OrderBody): all THREE of
                 'actions'/'journal'/'references' are real, distinct
                 destinations — 'references' was wrongly omitted at first
@@ -212,7 +214,7 @@ export function NoteCard({ note }: NoteCardProps) {
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
             >
               <CheckSquare className="h-3.5 w-3.5" />
-              Asignar como Acción
+              Es Acción
             </button>
             <button
               onClick={() => {
@@ -236,7 +238,7 @@ export function NoteCard({ note }: NoteCardProps) {
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              Asignar como Journal
+              Es Journal
             </button>
             <button
               onClick={() => {
@@ -260,7 +262,7 @@ export function NoteCard({ note }: NoteCardProps) {
               className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-700"
             >
               <Bookmark className="h-3.5 w-3.5" />
-              Asignar como Referencia
+              Es Referencia
             </button>
             <button
               onClick={() => {
