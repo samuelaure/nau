@@ -10,6 +10,7 @@ import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
 import { BlockBottomBar } from '@/components/editor/BlockBottomBar'
 import { BlockEditor } from '@/components/editor/BlockEditor'
+import { useContextMenuPosition } from '@/core/ui/use-context-menu-position'
 
 interface NoteCardProps {
   note: Block
@@ -39,7 +40,10 @@ export function NoteCard({ note }: NoteCardProps) {
   // row, cursor-anchored menu), applied here for consistency rather than
   // inventing a second convention for "assign a type to a captured note".
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
+  // Flips the menu up/left instead of overflowing the viewport's
+  // bottom/right edge — Samuel, 2026-09-18. Same bug, same fix as
+  // BlockRow.tsx's own context menu — see the hook's own comment.
+  const { ref: menuRef, style: menuStyle } = useContextMenuPosition(menuPosition)
 
   useEffect(() => {
     if (!menuPosition) return
@@ -48,7 +52,7 @@ export function NoteCard({ note }: NoteCardProps) {
     }
     document.addEventListener('mousedown', onPointerDown)
     return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [menuPosition])
+  }, [menuPosition, menuRef])
 
   const handleDragStart = (e: React.DragEvent) => {
     e.dataTransfer.setData('text/plain', note.id)
@@ -161,7 +165,10 @@ export function NoteCard({ note }: NoteCardProps) {
         createPortal(
           <div
             ref={menuRef}
-            style={{ left: menuPosition.x, top: menuPosition.y }}
+            // See BlockRow.tsx's own comment on this exact style prop
+            // shape — the raw click coordinate first, menuStyle's
+            // (possibly flipped) values winning once measured.
+            style={{ left: menuPosition.x, top: menuPosition.y, ...menuStyle }}
             className="fixed z-20 w-48 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
           >
             {/* "Asignar type" — Samuel, 2026-09-17. GTD's own destination

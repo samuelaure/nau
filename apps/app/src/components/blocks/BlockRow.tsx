@@ -7,6 +7,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User, ArrowRight, Layers, CornerDownRight, MoveRight, Repeat, Play, Trash2 } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
+import { useContextMenuPosition } from '@/core/ui/use-context-menu-position'
 import { doneStyleFor, type BlockListItem } from './block-list-item'
 
 /**
@@ -182,7 +183,10 @@ export function BlockRow({
   // en el checkmark para reemplazarlo por el right-click con trackeo de
   // posición para que el menú se posicione donde está el mouse."
   const [menuPosition, setMenuPosition] = React.useState<{ x: number; y: number } | null>(null)
-  const menuRef = React.useRef<HTMLDivElement>(null)
+  // Flips the menu up/left instead of overflowing the viewport's
+  // bottom/right edge — Samuel, 2026-09-18. See the hook's own comment for
+  // why this couldn't just be a fixed {left, top} at the click coordinate.
+  const { ref: menuRef, style: menuStyle } = useContextMenuPosition(menuPosition)
 
   React.useEffect(() => {
     if (!menuPosition) return
@@ -191,7 +195,7 @@ export function BlockRow({
     }
     document.addEventListener('mousedown', onPointerDown)
     return () => document.removeEventListener('mousedown', onPointerDown)
-  }, [menuPosition])
+  }, [menuPosition, menuRef])
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.preventDefault() // this is a <button>, not a real checkbox <input> — see below for why
@@ -565,7 +569,18 @@ export function BlockRow({
         createPortal(
           <div
             ref={menuRef}
-            style={{ left: menuPosition.x, top: menuPosition.y }}
+            // `position: fixed` stays in the className (not menuStyle) so
+            // the FIRST render — before useLayoutEffect has measured
+            // anything, menuStyle is still `{}` — is already positioned
+            // relative to the viewport, not in normal document flow. A
+            // menu measured while sitting in-flow (full body width) would
+            // report a wrong, much wider rect than its actual rendered
+            // size, corrupting the very measurement the flip logic depends
+            // on. `left`/`top` fall back to the raw click coordinate
+            // first, then menuStyle's own (possibly flipped) values win
+            // once useLayoutEffect has measured — imperceptible, since
+            // that happens before paint.
+            style={{ left: menuPosition.x, top: menuPosition.y, ...menuStyle }}
             className="fixed z-20 w-44 rounded-md border bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
           >
             <button
