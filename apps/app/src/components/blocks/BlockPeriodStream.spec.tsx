@@ -941,6 +941,26 @@ describe('BlockPeriodStream', () => {
       expect(twoColumnFlex.contains(section)).toBe(false)
     })
 
+    it('spans the SAME combined width as the group column + period column together, not just the period column alone — Samuel, 2026-09-20: "quiero que la bandeja de acciones tenga el mismo ancho de ambas columnas juntas... solo tiene el ancho de la segunda columna"', () => {
+      render(<BlockPeriodStream adapter={adapterWithPending} />)
+      // The wrapper one level above the droppable header — see the
+      // component's own comment on GROUP_COLUMN_WIDTH_PX for why this is
+      // `calc(48rem + 44px)` rather than plain `max-w-3xl` (48rem): 44px is
+      // GroupingColumn's own reserved width (`w-8` + `mr-3`,
+      // GroupingColumn.tsx:160,209), which the bandeja's max-width has to
+      // add when the group column is actually rendering (the default 'day'
+      // scale this suite uses groups by 'week', so it always is here) —
+      // otherwise the bandeja only matches the period column's own
+      // `max-w-3xl`, narrower than the two-column row it sits above.
+      // Two levels up from the droppable header: PendingActionsSection's own
+      // root is `<div className="mb-3">`, wrapping the droppable div itself
+      // — so the styled wrapper this test checks is the droppable's
+      // grandparent, not its direct parent.
+      const wrapper = screen.getByText('Bandeja de acciones').closest('[data-period-drop-id="pending:all"]')!
+        .parentElement!.parentElement!
+      expect(wrapper).toHaveStyle({ maxWidth: 'calc(48rem + 44px)' })
+    })
+
     it('does NOT render it when there are no items, even with removePlanning present — hidden by default per 2026-09-19\'s own spec', () => {
       useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
       render(<BlockPeriodStream adapter={adapterWithPending} />)

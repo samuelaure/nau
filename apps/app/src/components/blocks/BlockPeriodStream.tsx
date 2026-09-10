@@ -55,6 +55,15 @@ import type { BlockAdapter } from './block-adapter'
  * mutation flows down into `BlockListView`'s own use of the adapter via
  * `RegisteredPeriod.reorderWithin`/`nestWithin`, unchanged.
  */
+
+/**
+ * GroupingColumn's own reserved width when it renders — `w-8` (32px) items
+ * inside a `mr-3` (12px) wrapper (GroupingColumn.tsx:160,209) — kept here as
+ * one named number rather than repeated Tailwind arbitrary values, since the
+ * "Bandeja de acciones" wrapper below needs to add exactly this to its own
+ * max-width to span both columns (point C, Samuel 2026-09-20).
+ */
+const GROUP_COLUMN_WIDTH_PX = 32 + 12
 export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
   const activeWorkspaceId = useActiveWorkspaceId()
   const scale = useActionsPeriodStore((s) => s.scale)
@@ -662,7 +671,22 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
               provider, not a layout element) so PendingActionsSection
               keeps participating in the same drag as every PeriodBlock. */}
           {adapter.removePlanning && (
-            <div className="mx-auto max-w-3xl">
+            // Samuel, 2026-09-20: "quiero que la bandeja de acciones tenga
+            // el mismo ancho de ambas columnas juntas... solo tiene el ancho
+            // de la segunda columna." Real bug: this wrapper's own max-w-3xl
+            // matched only the CENTER zone below (the period column) — the
+            // group column (GroupingColumn, `w-8` + `mr-3` = 44px, only
+            // rendered when `groupScale` is truthy) sits to its left and was
+            // never accounted for, so the bandeja looked narrower than the
+            // two-column row it renders above. `GROUP_COLUMN_WIDTH_PX` below
+            // is that exact reserved width — added to the max-width only
+            // when the group column is actually showing, so the two stay
+            // pixel-aligned with the row beneath without hardcoding Tailwind
+            // arbitrary values (max-w-3xl + 44px has no matching utility class).
+            <div
+              className="mx-auto"
+              style={{ maxWidth: groupScale ? `calc(48rem + ${GROUP_COLUMN_WIDTH_PX}px)` : '48rem' }}
+            >
               <PendingActionsSection adapter={adapter} />
             </div>
           )}
