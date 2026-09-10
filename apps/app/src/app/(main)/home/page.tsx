@@ -116,8 +116,18 @@ export default function HomePage() {
   // badge needs to show even while looking at a DIFFERENT tab — that's the
   // whole point of a badge, catching attention before someone switches
   // there on their own.
+  //
+  // Hidden from the TAB LABEL specifically while Acciones is the active
+  // tab — Samuel, 2026-09-19: "cuando el usuario está en otra tab, el tab
+  // con elementos en su bandeja muestra su badge counter junto a su
+  // nombre... pero al abrirla, el badge se quita de allí para mostrarse en
+  // el inbox icon." The count itself is unchanged (still fetched, still
+  // real) — only WHERE it's drawn moves, to `ActionsPeriodControls`'s own
+  // `InboxToggle` (mounted in `tabControls` below, only while this tab is
+  // active), so the same number is never shown in two places on screen at
+  // once.
   const { data: nextActionsData } = useNextActions({ workspaceId: activeWorkspaceId ?? undefined })
-  const actionsBadgeCount = nextActionsData?.items.length ?? 0
+  const actionsBadgeCount = activeTab === 'acciones' ? 0 : (nextActionsData?.items.length ?? 0)
 
   const homeTabs = useMemo<Array<ContentTabDef<HomeTab>>>(
     () =>

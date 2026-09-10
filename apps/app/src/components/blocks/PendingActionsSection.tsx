@@ -6,24 +6,36 @@ import { ChevronDown, ChevronRight, Inbox } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { useNextActions } from '@/hooks/use-agenda-api'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useActionsPeriodStore, resolvePendingSectionState, nextPendingSectionStateFromHeaderClick } from '@/components/actions/actions-period-store'
 import { BlockListView } from './BlockListView'
 import { pendingRowId } from './block-drag-context'
 import type { BlockAdapter } from './block-adapter'
 
 /**
- * "Pendientes por procesar" — every item ordered into Actions (GTD) but
- * never yet given a `Planning`. Samuel, 2026-09-18: "las capturas que
- * muevo a un type específico deben ir a la bandeja de ese type, sin
- * embargo, no existe ningún lugar/vista para consultar esa bandeja" —
- * `AgendaService.nextActions` already existed server-side ("GTD's next
- * actions"), but confirmed by grep, nothing in `apps/app` ever called it,
- * so these items were genuinely invisible anywhere in the UI once ordered.
+ * "Bandeja de acciones" (renamed from "Pendientes por procesar", Samuel,
+ * 2026-09-19) — every item ordered into Actions (GTD) but never yet given
+ * a `Planning`. Samuel, 2026-09-18: "las capturas que muevo a un type
+ * específico deben ir a la bandeja de ese type, sin embargo, no existe
+ * ningún lugar/vista para consultar esa bandeja" — `AgendaService.nextActions`
+ * already existed server-side ("GTD's next actions"), but confirmed by
+ * grep, nothing in `apps/app` ever called it, so these items were
+ * genuinely invisible anywhere in the UI once ordered.
  *
- * Toggleable (persisted, `useActionsPeriodStore.pendingSectionOpen`), sits
- * above the period stream in `BlockPeriodStream` — a real drop target
- * (`pendingRowId()`) using the same `period:`/`group:`-style prefix
- * convention `isPlainDropTarget` already recognizes, so:
+ * Three-way state (`resolvePendingSectionState`/`nextPendingSectionState`,
+ * `actions-period-store.ts` — see those functions' own comments for the
+ * full click-cycle spec): `'expanded'`/`'collapsed'`/`'hidden'`, resolved
+ * from the store's own `pendingSectionOverride` (today's explicit choice,
+ * if any) falling back to item-count ("hay items -> expandida, no hay ->
+ * oculta"). The topbar's own inbox icon (`InboxToggle`,
+ * `ActionsPeriodControls.tsx`) drives the SAME resolver against the SAME
+ * store, so clicking either one moves the section through the identical
+ * cycle — there is no second, independent toggle here now; this component
+ * only READS the resolved state to decide what to render, it never
+ * computes its own.
+ *
+ * Sits above the period stream in `BlockPeriodStream` — a real drop
+ * target (`pendingRowId()`) using the same `period:`/`group:`-style
+ * prefix convention `isPlainDropTarget` already recognizes, so:
  *
  *   - Dragging a row FROM this section onto a real period plans it there
  *     (the existing `replanOne`/`upsertPlanning` path — no special case
@@ -58,22 +70,26 @@ import type { BlockAdapter } from './block-adapter'
 const PLACEHOLDER_ANCHOR = new Date(0)
 export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
   const workspaceId = useActiveWorkspaceId()
-  const isOpen = useActionsPeriodStore((s) => s.pendingSectionOpen)
-  const setIsOpen = useActionsPeriodStore((s) => s.setPendingSectionOpen)
+  const override = useActionsPeriodStore((s) => s.pendingSectionOverride)
+  const setOverride = useActionsPeriodStore((s) => s.setPendingSectionOverride)
 
   const { data, isLoading } = useNextActions({ workspaceId: workspaceId ?? undefined })
   const count = data?.items.length ?? 0
+  const hasItems = count > 0
+
+  const state = resolvePendingSectionState(hasItems, override)
 
   const { setNodeRef: setHeaderRef, isOver } = useDroppable({ id: pendingRowId() })
 
-  // Nothing pending and not currently a drop target — the section still
-  // renders (so a badge/toggle affordance stays discoverable even at
-  // zero), but its own row list collapses to nothing worth opening. This
-  // mirrors PeriodBlock's own "empty period reads as inactive" treatment
-  // (Samuel, 2026-09-17) rather than hiding the section outright, which
-  // would make the badge (home/page.tsx's own tab label) the ONLY
-  // evidence this feature exists at all.
-  const isEmpty = count === 0
+  // `'hidden'` renders nothing at all — not even the header — per Samuel's
+  // own spec: "si no tiene items, está oculta por default," and the same
+  // word ("oculta") for the explicit third click-cycle state when there
+  // ARE items. This is the one real behavior change from the old
+  // always-render-the-header design: the section can now fully disappear,
+  // which is exactly why the topbar's own inbox icon (InboxToggle) exists
+  // — once this is hidden, the header itself is no longer a discoverable
+  // way back in.
+  if (state === 'hidden') return null
 
   return (
     <div className="mb-3">
@@ -84,19 +100,25 @@ export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
           'flex w-full items-center gap-2 rounded-md border border-dashed transition-colors',
           'border-amber-300 bg-amber-50/60 dark:border-amber-700/60 dark:bg-amber-900/10',
           isOver && 'border-emerald-400 bg-emerald-50 ring-2 ring-emerald-400 dark:border-emerald-600 dark:bg-emerald-950/30',
-          isEmpty && !isOver && 'opacity-60',
+          !hasItems && !isOver && 'opacity-60',
         )}
       >
+        {/* Click cycles expanded<->collapsed only — never hides. Samuel,
+            2026-09-19: "comportamiento normal esperado de una sección
+            toggleable." Hiding is the topbar's own InboxToggle
+            (ActionsPeriodControls.tsx) — the one control that reaches
+            'hidden', since once hidden this header no longer renders at
+            all to click on. */}
         <button
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={() => setOverride(nextPendingSectionStateFromHeaderClick(state))}
           className="flex flex-1 items-center gap-2 p-2 text-left"
         >
           <ChevronDown
-            className={cn('h-5 w-5 shrink-0 text-amber-600 transition-transform dark:text-amber-500', isOpen ? 'rotate-180' : '-rotate-90')}
+            className={cn('h-5 w-5 shrink-0 text-amber-600 transition-transform dark:text-amber-500', state === 'expanded' ? 'rotate-180' : '-rotate-90')}
           />
           <Inbox className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500" />
           <span className="text-sm font-bold text-amber-800 dark:text-amber-300">
-            Pendientes por procesar
+            Bandeja de acciones
           </span>
           {count > 0 && (
             <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-800/60 dark:text-amber-200">
@@ -106,7 +128,7 @@ export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
         </button>
       </div>
 
-      {isOpen && (
+      {state === 'expanded' && (
         <div className="ml-2 border-l-2 border-amber-200 pl-4 pt-4 dark:border-amber-800/60">
           {isLoading ? (
             <div className="text-sm text-gray-400 dark:text-gray-500">Cargando…</div>

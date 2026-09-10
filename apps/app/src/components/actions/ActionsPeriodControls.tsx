@@ -1,9 +1,15 @@
 'use client'
 
-import { Layers, CheckSquare } from 'lucide-react'
+import { Layers, CheckSquare, Inbox } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { GRANULARITIES } from '@/actions/periods'
-import { useActionsPeriodStore } from './actions-period-store'
+import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
+import { useNextActions } from '@/hooks/use-agenda-api'
+import {
+  useActionsPeriodStore,
+  resolvePendingSectionState,
+  nextPendingSectionState,
+} from './actions-period-store'
 
 /**
  * Acciones' own topbar controls — a scale picker (día/semana/mes/
@@ -91,6 +97,76 @@ export function ActionsPeriodControls() {
       >
         <CheckSquare className="h-4 w-4" />
       </button>
+
+      <InboxToggle />
     </div>
+  )
+}
+
+/**
+ * The topbar's own inbox icon — Samuel, 2026-09-19: "en las opciones de
+ * controles del content container topbar agrega un ícono de bandeja con
+ * badge counter... cuando el usuario está en otra tab, el tab... muestra
+ * su badge counter junto a su nombre de tab como está ahora 'Acciones
+ * (3)', pero al abrirla, el badge se quita de allí para mostrarse en el
+ * inbox icon." The badge's move OFF the tab label happens in
+ * `home/page.tsx` (its own `homeTabs` memo only sets `badgeCount` on
+ * 'acciones' while a DIFFERENT tab is active) — this component only
+ * renders the icon's own half of that handoff, since it's only ever
+ * mounted at all while the Acciones tab IS active (`tabControls`'s own
+ * per-tab render in `home/page.tsx`).
+ *
+ * Drives the exact same `pendingSectionOverride` store field
+ * `PendingActionsSection` itself resolves against — `resolvePendingSectionState`/
+ * `nextPendingSectionState` (`actions-period-store.ts`, full click-cycle
+ * spec in their own comments) are the one shared source of truth for what
+ * "next state" means, so this icon and the section's own header (which
+ * has its OWN, narrower click behavior — see
+ * `nextPendingSectionStateFromHeaderClick`'s own comment for why the two
+ * are deliberately different cycles) can never compute two different
+ * answers from the same click.
+ */
+function InboxToggle() {
+  const workspaceId = useActiveWorkspaceId()
+  const override = useActionsPeriodStore((s) => s.pendingSectionOverride)
+  const setOverride = useActionsPeriodStore((s) => s.setPendingSectionOverride)
+
+  const { data } = useNextActions({ workspaceId: workspaceId ?? undefined })
+  const count = data?.items.length ?? 0
+  const hasItems = count > 0
+
+  const state = resolvePendingSectionState(hasItems, override)
+
+  return (
+    <button
+      onClick={() => setOverride(nextPendingSectionState(state, hasItems))}
+      aria-pressed={state !== 'hidden'}
+      // Without items the cycle skips 'collapsed' entirely (nextPendingSectionState's
+      // own 2-cycle) — an 'expanded' title of "Retraer" would promise a
+      // collapse that never happens next; "Ocultar" (what the click
+      // actually does, per the 2-cycle) is the honest label for that case.
+      title={
+        !hasItems
+          ? (state === 'hidden' ? 'Mostrar bandeja de acciones' : 'Ocultar bandeja de acciones')
+          : state === 'expanded'
+            ? 'Retraer bandeja de acciones'
+            : state === 'collapsed'
+              ? 'Ocultar bandeja de acciones'
+              : 'Mostrar bandeja de acciones'
+      }
+      className={cn(
+        'relative rounded-md p-1.5 transition-colors',
+        state !== 'hidden'
+          ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
+          : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800',
+      )}
+    >
+      <Inbox className="h-4 w-4" />
+      {count > 0 && (
+        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
+          {count}
+        </span>
+      )}
+    </button>
   )
 }

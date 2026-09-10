@@ -68,24 +68,47 @@ interface ActionsPeriodState {
   showCompleted: boolean
   setShowCompleted: (showCompleted: boolean) => void
   /**
-   * Whether the "pendientes por procesar" section (items ordered into
-   * Actions but never planned — `useNextActions`) is expanded — Samuel,
-   * 2026-09-18: persisted like `showSubPeriods`/`showCompleted` above, same
-   * reasoning (a real display preference, not a "where in time am I"
-   * navigation fact). Defaults to `true` — Samuel's own framing was that
-   * these items are currently invisible ANYWHERE in the UI, so the fix
-   * should surface them by default rather than ship the fix already
-   * collapsed, which would just be a different way of staying hidden.
+   * The "Bandeja de acciones" section's own explicit state — three-way,
+   * not a plain boolean, per Samuel's own spec (2026-09-19):
+   *
+   *   - `'expanded'` — header + open row list.
+   *   - `'collapsed'` — header only, row list closed (what the OLD
+   *     `pendingSectionOpen: false` used to mean — kept as a distinct
+   *     state here, not merged into `'hidden'`, because the inbox icon's
+   *     own click cycle needs to tell the two apart).
+   *   - `'hidden'` — nothing rendered at all, not even the header.
+   *
+   * `null` means "no explicit choice recorded yet for TODAY" — distinct
+   * from any of the three real states, and what lets the DEFAULT (computed
+   * from whether there are pending items at all, not stored here) take
+   * over. Samuel, 2026-09-19, after being asked to reconcile "default
+   * depends on item count" with "the choice should persist": "persistir la
+   * elección del usuario, pero solo persistente por ese día. Que cada día
+   * se defina como 'el valor inicial la primera que el usuario usa la app
+   * ese día'." So this resets to `null` (letting the item-count default
+   * decide again) once the stored value's own date stops being today —
+   * `pendingSectionOverrideDate` is what makes that comparison possible;
+   * see `hydrateFromStorage`'s own handling of it.
    */
-  pendingSectionOpen: boolean
-  setPendingSectionOpen: (open: boolean) => void
+  pendingSectionOverride: 'expanded' | 'collapsed' | 'hidden' | null
+  /** The local calendar date (`YYYY-MM-DD`) `pendingSectionOverride` was last set on — compared against "today" on every hydrate to decide whether the override still applies. `null` alongside `pendingSectionOverride: null` (never set) — never independently null while the other isn't. */
+  pendingSectionOverrideDate: string | null
+  setPendingSectionOverride: (state: 'expanded' | 'collapsed' | 'hidden') => void
   /** Pulls in whatever was persisted, once mounted client-side — see `persisted-field.ts`'s own file comment for why this can't happen at store-creation time. */
   hydrateFromStorage: () => void
 }
 
 const SHOW_SUB_PERIODS_KEY = 'nau:actions-show-sub-periods'
 const SHOW_COMPLETED_KEY = 'nau:actions-show-completed'
-const PENDING_SECTION_OPEN_KEY = 'nau:actions-pending-section-open'
+const PENDING_SECTION_STATE_KEY = 'nau:actions-pending-section-state'
+const PENDING_SECTION_DATE_KEY = 'nau:actions-pending-section-date'
+
+/** `YYYY-MM-DD` in LOCAL time — same discipline `todayLocalMidnight` below already applies to `center`, for the same reason: a calendar day is a local concept, and slicing a UTC ISO string would roll over at the wrong hour for any workspace not on UTC itself. */
+function todayLocalDateKey(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
 
 /** Local midnight — see `ActionsPeriodStream`'s own retired comment (now here) on why: `new Date()` evaluated once during SSR and again during client hydration lands milliseconds apart, and once `anchor.toISOString()` started reaching the DOM as a real attribute (`data-row-key`, for GroupingColumn's height measurement) that drift surfaced as a real hydration warning, confirmed live. Truncating to local Y/M/D fields removes the millisecond/second/minute/hour instability — "today" as a calendar date is stable within the same day regardless of the exact instant either render pass runs at. */
 function todayLocalMidnight(): Date {
@@ -119,18 +142,97 @@ export const useActionsPeriodStore = create<ActionsPeriodState>((set) => ({
       if (typeof window !== 'undefined') localStorage.setItem(SHOW_COMPLETED_KEY, String(showCompleted))
       return { showCompleted }
     }),
-  pendingSectionOpen: true,
-  setPendingSectionOpen: (open) =>
+  pendingSectionOverride: null,
+  pendingSectionOverrideDate: null,
+  setPendingSectionOverride: (state) =>
     set(() => {
-      if (typeof window !== 'undefined') localStorage.setItem(PENDING_SECTION_OPEN_KEY, String(open))
-      return { pendingSectionOpen: open }
+      const date = todayLocalDateKey()
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(PENDING_SECTION_STATE_KEY, state)
+        localStorage.setItem(PENDING_SECTION_DATE_KEY, date)
+      }
+      return { pendingSectionOverride: state, pendingSectionOverrideDate: date }
     }),
   hydrateFromStorage: () => {
     if (typeof window === 'undefined') return
+    const storedDate = localStorage.getItem(PENDING_SECTION_DATE_KEY)
+    const storedState = localStorage.getItem(PENDING_SECTION_STATE_KEY)
+    // Only trusted when BOTH exist and the date is genuinely today — a
+    // stale date (yesterday or older) means the override has expired per
+    // Samuel's own spec ("persistente por ese día"), so this leaves
+    // pendingSectionOverride at its already-null initial value rather than
+    // reviving an old choice; PendingActionsSection's own item-count
+    // default takes over from there, same as a first-ever visit.
+    const isValidState = (v: string): v is 'expanded' | 'collapsed' | 'hidden' =>
+      v === 'expanded' || v === 'collapsed' || v === 'hidden'
+    const stillToday = storedDate === todayLocalDateKey()
     set({
       showSubPeriods: readPersistedBoolean(SHOW_SUB_PERIODS_KEY, false),
       showCompleted: readPersistedBoolean(SHOW_COMPLETED_KEY, true),
-      pendingSectionOpen: readPersistedBoolean(PENDING_SECTION_OPEN_KEY, true),
+      pendingSectionOverride: stillToday && storedState && isValidState(storedState) ? storedState : null,
+      pendingSectionOverrideDate: stillToday ? storedDate : null,
     })
   },
 }))
+
+/**
+ * The section's real, displayed state — `override` if the user (today)
+ * already made an explicit choice, otherwise the item-count default
+ * Samuel's own spec gives: "Si el action-inbox tiene items, la sección se
+ * muestra por default [expandida]. Si no tiene items, está oculta por
+ * default." A pure function, not inlined into the component that reads
+ * it, so `PendingActionsSection` (the section itself) and the topbar's
+ * inbox icon (which needs to know the SAME state to decide its own
+ * expand/collapse/hide click-cycle) can never compute two different
+ * answers from the same inputs.
+ */
+export function resolvePendingSectionState(
+  hasItems: boolean,
+  override: 'expanded' | 'collapsed' | 'hidden' | null,
+): 'expanded' | 'collapsed' | 'hidden' {
+  return override ?? (hasItems ? 'expanded' : 'hidden')
+}
+
+/**
+ * What clicking the inbox icon transitions TO, given the CURRENT resolved
+ * state and whether there are items — Samuel, 2026-09-19's own spec,
+ * exact wording: with items, "(1) Se retrae, (2) Se oculta, (3) Se
+ * muestra expandido (estado inicial)" — a 3-cycle,
+ * expanded → collapsed → hidden → expanded. Without items: "(1) Se
+ * muestra, (2) Se oculta (estado inicial)" — a 2-cycle, hidden → expanded
+ * → hidden (skipping 'collapsed' entirely — there is nothing to collapse
+ * when the list is already empty, matching `PendingActionsSection`'s own
+ * `isEmpty` dimming that already treats an empty section as inactive
+ * rather than as a real list with a collapsible body). `hasItems`, not the
+ * CURRENT state's own `override`-vs-default distinction, is what picks
+ * the 2- vs 3-cycle — the cycle shape depends on today's item count, not
+ * on how the section GOT to its current state.
+ */
+export function nextPendingSectionState(
+  current: 'expanded' | 'collapsed' | 'hidden',
+  hasItems: boolean,
+): 'expanded' | 'collapsed' | 'hidden' {
+  if (!hasItems) return current === 'hidden' ? 'expanded' : 'hidden'
+  if (current === 'expanded') return 'collapsed'
+  if (current === 'collapsed') return 'hidden'
+  return 'expanded'
+}
+
+/**
+ * What clicking the SECTION'S OWN header transitions to — Samuel,
+ * 2026-09-19: "click en el header de la propia sección solo colapsa o la
+ * expande, nunca la oculta... comportamiento normal esperado de una
+ * sección toggleable." Distinct from `nextPendingSectionState` (the
+ * topbar icon's own 3-way cycle) — this one never reaches `'hidden'`
+ * regardless of `hasItems`, since the header itself isn't rendered at all
+ * once the section IS hidden (`PendingActionsSection`'s own `if (state
+ * === 'hidden') return null`), so there's no header left to click that
+ * could even attempt that transition in practice; this function's own
+ * `'hidden'` branch exists only so the type stays total (every input
+ * state has a defined next state) rather than because it's reachable.
+ */
+export function nextPendingSectionStateFromHeaderClick(
+  current: 'expanded' | 'collapsed' | 'hidden',
+): 'expanded' | 'collapsed' {
+  return current === 'expanded' ? 'collapsed' : 'expanded'
+}

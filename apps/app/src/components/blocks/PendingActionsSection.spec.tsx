@@ -78,12 +78,13 @@ describe('PendingActionsSection', () => {
     // The toggle store persists across tests (module-level zustand state) —
     // same explicit reset actions-period-store.spec.ts already applies for
     // the same reason.
-    useActionsPeriodStore.setState({ pendingSectionOpen: true })
+    useActionsPeriodStore.setState({ pendingSectionOverride: null, pendingSectionOverrideDate: null })
   })
 
-  it('shows the "Pendientes por procesar" header', () => {
+  it('shows the "Bandeja de acciones" header when there are items (default: expanded)', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
-    expect(screen.getByText('Pendientes por procesar')).toBeInTheDocument()
+    expect(screen.getByText('Bandeja de acciones')).toBeInTheDocument()
   })
 
   it('shows a count badge when there are pending items', () => {
@@ -92,28 +93,51 @@ describe('PendingActionsSection', () => {
     expect(screen.getByText('2')).toBeInTheDocument()
   })
 
-  it('shows no badge at all when there is nothing pending — silence means nothing to say, same rule Badges elsewhere in this codebase already follows', () => {
+  it('renders nothing at all when there is nothing pending — Samuel, 2026-09-19: "si no tiene items, está oculta por default"', () => {
     useNextActionsMock.mockReturnValue({ data: { items: [] }, isLoading: false })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
-    expect(screen.queryByText('0')).not.toBeInTheDocument()
+    expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-period-drop-id="pending:all"]')).not.toBeInTheDocument()
   })
 
-  it('is open by default (pendingSectionOpen: true) — Samuel, 2026-09-18: items were invisible before this, so the fix should surface them, not ship already collapsed', () => {
+  it('is expanded by default when there are items — Samuel, 2026-09-18: items were invisible before this, so the fix should surface them, not ship already collapsed', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
     expect(screen.getByTestId('block-list-view')).toBeInTheDocument()
   })
 
-  it('toggles closed on header click, and persists the choice via the store', () => {
+  it('the header click cycles expanded -> collapsed, never to hidden — Samuel, 2026-09-19: "click en el header de la propia sección solo colapsa o la expande, nunca la oculta"', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
-    fireEvent.click(screen.getByText('Pendientes por procesar'))
-    expect(useActionsPeriodStore.getState().pendingSectionOpen).toBe(false)
+    fireEvent.click(screen.getByText('Bandeja de acciones'))
+    expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('collapsed')
+    // Collapsed: header (with its badge) still renders, but the row list doesn't.
+    expect(screen.getByText('Bandeja de acciones')).toBeInTheDocument()
     expect(screen.queryByTestId('block-list-view')).not.toBeInTheDocument()
   })
 
-  it('stays closed when pendingSectionOpen is false from the store', () => {
-    useActionsPeriodStore.setState({ pendingSectionOpen: false })
+  it('a second header click cycles collapsed -> expanded, not to hidden', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
+    useActionsPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2026-01-01' })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
+    fireEvent.click(screen.getByText('Bandeja de acciones'))
+    expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('expanded')
+    expect(screen.getByTestId('block-list-view')).toBeInTheDocument()
+  })
+
+  it('stays collapsed (header only) when pendingSectionOverride is "collapsed" from the store', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
+    useActionsPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2026-01-01' })
+    renderSection(<PendingActionsSection adapter={dummyAdapter} />)
+    expect(screen.getByText('Bandeja de acciones')).toBeInTheDocument()
     expect(screen.queryByTestId('block-list-view')).not.toBeInTheDocument()
+  })
+
+  it('renders nothing when pendingSectionOverride is "hidden", even with items present', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
+    useActionsPeriodStore.setState({ pendingSectionOverride: 'hidden', pendingSectionOverrideDate: '2026-01-01' })
+    renderSection(<PendingActionsSection adapter={dummyAdapter} />)
+    expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
   })
 
   it('passes useNextActions\' own items through to BlockListView as `source`, never calling adapter.usePeriod for this list', () => {
@@ -125,6 +149,7 @@ describe('PendingActionsSection', () => {
   })
 
   it('the header carries the pending drop target id — pendingRowId(), the same prefix BlockPeriodStream\'s own isPlainDropTarget recognizes', () => {
+    useNextActionsMock.mockReturnValue({ data: { items: [makeItem()] }, isLoading: false })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
     expect(document.querySelector('[data-period-drop-id="pending:all"]')).toBeInTheDocument()
   })

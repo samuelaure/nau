@@ -190,7 +190,8 @@ describe('BlockPeriodStream', () => {
       future: 1,
       showSubPeriods: false,
       showCompleted: true,
-      pendingSectionOpen: true,
+      pendingSectionOverride: null,
+      pendingSectionOverrideDate: null,
     })
     useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
 
@@ -794,30 +795,88 @@ describe('BlockPeriodStream', () => {
         expect.objectContaining({ blockId: 'today-item', scale: 'day', anchor: '2026-06-15T22:00:00.000Z' }),
       )
     })
+
+    it('lands the dropped row at the TARGET row\'s own position, not always first — Samuel, 2026-09-19: "siempre se agrega de primero... debería respetar el drop-target"', async () => {
+      // Two items in the target day, so there's a real position to
+      // respect — dropping BELOW the second one should reorder the
+      // target period with the dragged row placed after it, not first.
+      agendaByDay.set('2026-06-16', [
+        makeBlockItem({ blockId: 'tomorrow-first', title: 'Tomorrow first', occurrenceAt: '2026-06-16T00:00:00.000Z', sortOrder: 0 }),
+        makeBlockItem({ blockId: 'tomorrow-second', title: 'Tomorrow second', occurrenceAt: '2026-06-16T00:00:01.000Z', sortOrder: 1 }),
+      ])
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rowId = this.getAttribute?.('data-action-row-id')
+        const tops: Record<string, number> = {
+          'today-item@2026-06-15T00:00:00.000Z': 200,
+          'tomorrow-first@2026-06-16T00:00:00.000Z': 0,
+          'tomorrow-second@2026-06-16T00:00:01.000Z': 40,
+        }
+        return rect(rowId && rowId in tops ? tops[rowId]! : 100)
+      })
+
+      render(<BlockPeriodStream adapter={adapter} />)
+      fireEvent.click(screen.getByText('martes, 2026-06-16'))
+
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'today-item@2026-06-15T00:00:00.000Z' } }))
+      // Dropping near the BOTTOM of 'tomorrow-second's own 40px-tall row
+      // (top 40, so bottom-quarter band starts at 40 + 40*0.75 = 70) —
+      // the translated rect's own top (65) puts the dragged row's CENTER
+      // (65 + 20 = 85) past that threshold, resolving to 'below'.
+      const event = {
+        active: { id: 'today-item@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(65) } } },
+        over: { id: 'tomorrow-second@2026-06-16T00:00:01.000Z', rect: rect(40) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+      await act(async () => {})
+
+      // The real bug: before this fix, only upsertPlanning was ever
+      // called — reorderWithin never ran for the cross-period case, so
+      // the target period's own sortOrder stayed whatever the server
+      // assigned a freshly-planned item (first, always). This pins the
+      // actual fix: the target period gets reordered with 'today-item'
+      // placed AFTER 'tomorrow-second', matching where it was dropped.
+      expect(reorder).toHaveBeenCalledWith({
+        blockIds: ['tomorrow-first', 'tomorrow-second', 'today-item'],
+        workspaceId: 'ws-1',
+      })
+    })
   })
 
-  describe('pendientes por procesar — Samuel, 2026-09-18', () => {
+  describe('bandeja de acciones — Samuel, 2026-09-18, renamed 2026-09-19', () => {
     // Real adapter (with removePlanning), distinct from the outer
     // describe's own `adapter` — PendingActionsSection is gated on
     // `adapter.removePlanning` being present (BlockPeriodStream's own
     // render guard), and every OTHER describe block in this file
     // deliberately omits it so PendingActionsSection never renders there,
     // keeping their own DOM assertions unaffected by this section's extra
-    // markup.
+    // markup. Also gives useNextActions a real item — the section renders
+    // nothing at all when empty (2026-09-19's own "oculta por default sin
+    // items" rule), so the drag tests below need something to drag out of it.
     let adapterWithPending: BlockAdapter
 
     beforeEach(() => {
       adapterWithPending = { ...adapter, removePlanning: (...args) => removePlanning(...args) }
+      useNextActionsMock.mockReturnValue({
+        data: { items: [makeBlockItem({ blockId: 'pending-1', title: 'Pending item', occurrenceAt: '2026-01-01T00:00:00.000Z' })] },
+        isLoading: false,
+      })
     })
 
-    it('renders "Pendientes por procesar" when the adapter supports removePlanning', () => {
+    it('renders "Bandeja de acciones" when the adapter supports removePlanning and there are items', () => {
       render(<BlockPeriodStream adapter={adapterWithPending} />)
-      expect(screen.getByText('Pendientes por procesar')).toBeInTheDocument()
+      expect(screen.getByText('Bandeja de acciones')).toBeInTheDocument()
     })
 
-    it('does NOT render it when the adapter has no removePlanning — References/Journal today', () => {
+    it('does NOT render it when the adapter has no removePlanning — References/Journal today, even with items', () => {
       render(<BlockPeriodStream adapter={adapter} />)
-      expect(screen.queryByText('Pendientes por procesar')).not.toBeInTheDocument()
+      expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
+    })
+
+    it('does NOT render it when there are no items, even with removePlanning present — hidden by default per 2026-09-19\'s own spec', () => {
+      useNextActionsMock.mockReturnValue(EMPTY_NEXT_ACTIONS)
+      render(<BlockPeriodStream adapter={adapterWithPending} />)
+      expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
     })
 
     it('dragging a PLANNED row onto the pending section\'s own header clears its Planning (removePlanning), removing it from its origin period optimistically', () => {

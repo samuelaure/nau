@@ -2,6 +2,18 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { ActionsPeriodControls } from './ActionsPeriodControls'
 import { useActionsPeriodStore } from './actions-period-store'
+import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
+import { useNextActions } from '@/hooks/use-agenda-api'
+
+// InboxToggle (this file's own new addition, 2026-09-19) calls both —
+// specced in its own describe block below; every OTHER test in this file
+// just needs them to not throw, so a no-items default here keeps the
+// existing scale/toggle tests' own button-count assertions accurate.
+jest.mock('@/core/identity/workspace-store')
+jest.mock('@/hooks/use-agenda-api')
+
+const useActiveWorkspaceIdMock = useActiveWorkspaceId as jest.Mock
+const useNextActionsMock = useNextActions as jest.Mock
 
 describe('ActionsPeriodControls', () => {
   beforeEach(() => {
@@ -12,17 +24,21 @@ describe('ActionsPeriodControls', () => {
       future: 1,
       showSubPeriods: false,
       showCompleted: true,
+      pendingSectionOverride: null,
+      pendingSectionOverrideDate: null,
     })
+    useActiveWorkspaceIdMock.mockReturnValue('ws-1')
+    useNextActionsMock.mockReturnValue({ data: { items: [] }, isLoading: false })
   })
 
-  it('renders one labeled button per scale, in the same order GRANULARITIES declares them, plus the two icon-only toggles', () => {
+  it('renders one labeled button per scale, in the same order GRANULARITIES declares them, plus the three icon-only toggles (sub-periodos, completadas, bandeja)', () => {
     render(<ActionsPeriodControls />)
     const buttons = screen.getAllByRole('button')
-    // The two toggles are icon-only (no text content) — same shape
+    // The three toggles are icon-only (no text content) — same shape
     // BandejaControls.tsx's own grid/list toggle already uses, distinct
     // from the scale picker's labeled buttons rather than sharing their
     // visual language (see this component's own file comment on why).
-    expect(buttons.map((b) => b.textContent)).toEqual(['Día', 'Semana', 'Mes', 'Trimestre', 'Año', '', ''])
+    expect(buttons.map((b) => b.textContent)).toEqual(['Día', 'Semana', 'Mes', 'Trimestre', 'Año', '', '', ''])
   })
 
   it('marks the current scale as pressed, via aria-pressed', () => {
@@ -97,6 +113,48 @@ describe('ActionsPeriodControls', () => {
       fireEvent.click(screen.getByTitle('Ocultar completadas'))
       expect(useActionsPeriodStore.getState().showCompleted).toBe(false)
       expect(screen.getByTitle('Mostrar completadas')).toHaveAttribute('aria-pressed', 'false')
+    })
+  })
+
+  describe('InboxToggle — the topbar\'s own inbox icon, Samuel, 2026-09-19', () => {
+    it('shows a badge with the real pending count', () => {
+      useNextActionsMock.mockReturnValue({ data: { items: [{}, {}, {}] }, isLoading: false })
+      render(<ActionsPeriodControls />)
+      expect(screen.getByText('3')).toBeInTheDocument()
+    })
+
+    it('shows no badge when there is nothing pending', () => {
+      useNextActionsMock.mockReturnValue({ data: { items: [] }, isLoading: false })
+      render(<ActionsPeriodControls />)
+      expect(screen.queryByText('0')).not.toBeInTheDocument()
+    })
+
+    it('with items, clicking cycles the SAME store field PendingActionsSection reads — expanded -> collapsed -> hidden -> expanded', () => {
+      useNextActionsMock.mockReturnValue({ data: { items: [{}] }, isLoading: false })
+      render(<ActionsPeriodControls />)
+      const btn = screen.getByTitle('Retraer bandeja de acciones') // resolved default: expanded
+      fireEvent.click(btn)
+      expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('collapsed')
+      fireEvent.click(screen.getByTitle('Ocultar bandeja de acciones'))
+      expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('hidden')
+      fireEvent.click(screen.getByTitle('Mostrar bandeja de acciones'))
+      expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('expanded')
+    })
+
+    it('without items, clicking only toggles shown <-> hidden — never "collapsed"', () => {
+      useNextActionsMock.mockReturnValue({ data: { items: [] }, isLoading: false })
+      render(<ActionsPeriodControls />)
+      fireEvent.click(screen.getByTitle('Mostrar bandeja de acciones')) // resolved default: hidden
+      expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('expanded')
+      fireEvent.click(screen.getByTitle('Ocultar bandeja de acciones'))
+      expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('hidden')
+    })
+
+    it('aria-pressed reflects whether the section is currently visible at all (expanded or collapsed), not just expanded', () => {
+      useNextActionsMock.mockReturnValue({ data: { items: [{}] }, isLoading: false })
+      useActionsPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2020-01-01' })
+      render(<ActionsPeriodControls />)
+      expect(screen.getByTitle('Ocultar bandeja de acciones')).toHaveAttribute('aria-pressed', 'true')
     })
   })
 })

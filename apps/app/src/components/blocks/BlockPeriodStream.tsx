@@ -288,7 +288,16 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
       return
     }
 
-    replan(homePeriod, origin.blockId, targetPeriod.key)
+    // Cross-period, dropped onto a specific ROW (not that period's own
+    // header — that's `isPlainDropTarget`'s branch above, which has no row
+    // to be relative to) — carries the exact row/band the drag resolved
+    // to, so the block lands where it was actually dropped instead of
+    // wherever the server's own default sortOrder puts it. See
+    // `replanOne`'s own comment for the real bug this fixes.
+    replan(homePeriod, origin.blockId, targetPeriod.key, {
+      targetBlockId: blockIdOf(overId),
+      band: resolvedDropTarget.band,
+    })
   }
 
   const reorderOrNestWithin = (
@@ -382,6 +391,19 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     blockId: string
     targetPeriodKey: string
     ownPlanningChildren: readonly BlockListItem[]
+    /**
+     * Carried through the "move children too?" confirmation — without
+     * this, a parent dragged onto a specific row that also has
+     * same-period children lost its own drop position the instant the
+     * confirmation modal appeared (real bug this file's own `replanOne`
+     * comment documents, same root cause: the resolved row/band existed
+     * for one instant in `onDragEnd` and nothing downstream remembered
+     * it). Only the PARENT gets this position — its children are placed
+     * relative to it (no position of their own to resolve), same as
+     * `resolvePendingReplan`'s own existing "move children" loop already
+     * assumes.
+     */
+    dropPosition?: { targetBlockId: string; band: 'above' | 'below' | 'on' }
   } | null>(null)
 
   function ownPlanningDescendants(originPeriod: RegisteredPeriod, blockId: string): BlockListItem[] {
@@ -395,7 +417,27 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     return out
   }
 
-  const replanOne = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
+  /**
+   * `dropPosition` — Samuel, 2026-09-19: "cuando arrastro fuera de la
+   * bandeja a un periodo específico... siempre se agrega de primero en la
+   * lista... debería respetar el drop-target." Real bug: dropping directly
+   * onto a specific ROW in a different period (not that period's own
+   * header) reached this function with no memory of WHICH row or WHICH
+   * band (above/below/on) the drag actually resolved to — `onDragEnd`
+   * computed `resolvedDropTarget.band` and knew `blockIdOf(overId)`, but
+   * discarded both before calling `replan` for the cross-period case (the
+   * same-period case already used them, via `reorderOrNestWithin` — this
+   * was the one path that never got the same treatment). The block landed
+   * in the target period fine (via `upsertPlanning`), just always with
+   * whatever `sortOrder` the server assigns a freshly-planned item — first,
+   * every time — because nothing ever told it otherwise.
+   */
+  const replanOne = (
+    originPeriod: RegisteredPeriod,
+    blockId: string,
+    targetPeriodKey: string,
+    dropPosition?: { targetBlockId: string; band: 'above' | 'below' | 'on' },
+  ) => {
     const dragged = originPeriod.items.find((i) => i.blockId === blockId)
     if (!dragged) return
     const targetPeriod = periodsRef.current.get(targetPeriodKey)
@@ -407,19 +449,78 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
       : splitPeriodKey(targetPeriodKey)
 
     const input = { blockId, scale: targetScale, anchor: targetAnchorIso, recurrence: null }
-    adapter.upsertPlanning(input).catch(() => {
-      originPeriod.setItems((prev) => [...prev, dragged])
-      notify({ tone: 'error', message: 'No se pudo mover a ese período.' })
-    })
+    adapter.upsertPlanning(input)
+      .then(() => {
+        // Only meaningful once the target period is a REGISTERED period
+        // this stream already knows about (it's open, same reasoning
+        // `periodOfRow` only ever finds a row inside an open period) — a
+        // drop straight onto a CLOSED period's own header has no row to
+        // be relative to in the first place (isPlainDropTarget's own
+        // branch, `onDragEnd`), so `dropPosition` is never passed for
+        // that case at all; this guard is for the case where it WAS
+        // passed but the target period happened to close/unregister
+        // between the drag ending and this promise resolving.
+        if (!dropPosition || !targetPeriod) return
+        // 'on' (dropped onto the row's own middle band) has no ordering
+        // meaning outside the SAME period (nestWithin's own job there) —
+        // cross-period, "on" a row simply means "into this period", same
+        // as dropping on its header; band-based ordering only applies to
+        // above/below.
+        if (dropPosition.band === 'on') return
+
+        const siblings = targetPeriod.items.filter(
+          (i) => i.blockId !== blockId && i.parentId === dragged.parentId,
+        )
+        const targetIndex = siblings.findIndex((i) => i.blockId === dropPosition.targetBlockId)
+        if (targetIndex < 0) return // the target row isn't a sibling at dragged's own level — nothing to insert relative to
+        const insertAt = targetIndex + (dropPosition.band === 'below' ? 1 : 0)
+        const reordered = [...siblings]
+        reordered.splice(insertAt, 0, dragged)
+
+        // Splices the reordered sibling group (dragged row included, at
+        // its resolved position) into the target period's own local
+        // state — same "walk once, replace the target level's first
+        // sibling with the whole group" shape reorderOrNestWithin's own
+        // setItems already uses for the same-period case, so the next
+        // real refetch isn't the only thing that shows the drop landing
+        // where it was actually dropped.
+        targetPeriod.setItems((prev) => {
+          const out: BlockListItem[] = []
+          let groupInserted = false
+          for (const item of prev) {
+            if (item.blockId === blockId) continue
+            if (item.parentId === dragged.parentId) {
+              if (!groupInserted) {
+                out.push(...reordered)
+                groupInserted = true
+              }
+              continue
+            }
+            out.push(item)
+          }
+          if (!groupInserted) out.push(...reordered)
+          return out
+        })
+        targetPeriod.reorderWithin(reordered.map((i) => i.blockId))
+      })
+      .catch(() => {
+        originPeriod.setItems((prev) => [...prev, dragged])
+        notify({ tone: 'error', message: 'No se pudo mover a ese período.' })
+      })
   }
 
-  const replan = (originPeriod: RegisteredPeriod, blockId: string, targetPeriodKey: string) => {
+  const replan = (
+    originPeriod: RegisteredPeriod,
+    blockId: string,
+    targetPeriodKey: string,
+    dropPosition?: { targetBlockId: string; band: 'above' | 'below' | 'on' },
+  ) => {
     const ownPlanningChildren = ownPlanningDescendants(originPeriod, blockId)
     if (ownPlanningChildren.length === 0) {
-      replanOne(originPeriod, blockId, targetPeriodKey)
+      replanOne(originPeriod, blockId, targetPeriodKey, dropPosition)
       return
     }
-    setPendingReplan({ originPeriod, blockId, targetPeriodKey, ownPlanningChildren })
+    setPendingReplan({ originPeriod, blockId, targetPeriodKey, ownPlanningChildren, dropPosition })
   }
 
   /**
@@ -450,9 +551,13 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
 
   const resolvePendingReplan = (moveChildren: boolean) => {
     if (!pendingReplan) return
-    const { originPeriod, blockId, targetPeriodKey, ownPlanningChildren } = pendingReplan
+    const { originPeriod, blockId, targetPeriodKey, ownPlanningChildren, dropPosition } = pendingReplan
     setPendingReplan(null)
-    replanOne(originPeriod, blockId, targetPeriodKey)
+    // Only the parent gets the resolved drop position — a child has no
+    // row of its own to be relative to (it's simply placed alongside its
+    // parent, same as before this fix), matching the doc comment on
+    // `pendingReplan`'s own `dropPosition` field.
+    replanOne(originPeriod, blockId, targetPeriodKey, dropPosition)
     if (moveChildren) {
       for (const child of ownPlanningChildren) {
         replanOne(originPeriod, child.blockId, targetPeriodKey)
