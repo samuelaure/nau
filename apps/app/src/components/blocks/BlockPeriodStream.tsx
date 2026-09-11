@@ -6,8 +6,10 @@ import {
   KeyboardSensor,
   PointerSensor,
   rectIntersection,
+  pointerWithin,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragStartEvent,
   type DragMoveEvent,
   type DragEndEvent,
@@ -64,6 +66,43 @@ import type { BlockAdapter } from './block-adapter'
  * max-width to span both columns (point C, Samuel 2026-09-20).
  */
 const GROUP_COLUMN_WIDTH_PX = 32 + 12
+
+/**
+ * `rectIntersection`, but a `group:` droppable wins whenever the POINTER
+ * itself is genuinely inside one — real bug, Samuel 2026-09-21: "los
+ * bloques de periodo superior no están sirviendo como drop-target."
+ * Confirmed live by instrumenting `onDragMove`'s own `event.over.id`: a
+ * drag hovering a `GroupingColumn` block (only `w-8`, 32px wide) NEVER
+ * resolved to it, at any point during the gesture, even with a real
+ * measured DOM rect and genuine geometric overlap confirmed independently
+ * — `rectIntersection` picks whichever droppable has the LARGEST
+ * intersection AREA with the dragged item's own rect, and a full-width row
+ * (`sortableIds`, ~750px wide in this stream) dragged over the group
+ * column still overlaps a same-height ROW at that cursor position with
+ * far more area than the narrow 32px group sliver could ever win, even
+ * directly under the pointer — so `rectIntersection`'s own result is
+ * never empty here, a plain "fall back when there's no hit" wrapper would
+ * never actually reach the group. `period:`/`pending:` headers never hit
+ * this because they're full-width too, so they compete on equal footing
+ * against rows and don't need this override.
+ *
+ * `pointerWithin` (whether the POINTER coordinate itself falls inside a
+ * droppable's rect, not overlap area) is the correct algorithm for a
+ * narrow sidebar competing against wide siblings — but swapping the WHOLE
+ * context to it outright risks changing already-working, heavily tested
+ * behavior for same-period reorder/nest bands (`bandFor`, above) and the
+ * `period:`/`pending:` headers. So: ask `pointerWithin` ONLY about
+ * `group:`-prefixed droppables (the one shape that structurally needs it)
+ * and let a real pointer-within hit there override whatever
+ * `rectIntersection` would otherwise have picked; every other droppable
+ * keeps the original, unchanged, already-proven algorithm.
+ */
+const collisionDetection: CollisionDetection = (args) => {
+  const pointerHits = pointerWithin(args).filter((hit) => String(hit.id).startsWith('group:'))
+  if (pointerHits.length > 0) return pointerHits
+  return rectIntersection(args)
+}
+
 export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
   const activeWorkspaceId = useActiveWorkspaceId()
   const scale = useBlockPeriodStore((s) => s.scale)
@@ -235,14 +274,44 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     }
 
     const draggedRect = active.rect.current.translated
-    const targetRect = originalRectsRef.current.get(overId)
-    if (!draggedRect || !targetRect) {
+    if (!draggedRect) {
       setDropTarget(null)
       return
     }
 
+    // Real bug, Samuel 2026-09-21: "los bloques de periodo superior no
+    // están sirviendo como drop-target." `group:` ids (GroupingColumn's own
+    // week/month headers) were never included in `sortableIds` below —
+    // unlike `period:`/`pending:` headers, a group's own anchor is
+    // resolved by GroupingColumn's OWN server query (`usePeriodsIn`), not
+    // known here until that component renders, so there's no fixed id list
+    // this file could pre-populate `sortableIds` with the way it does for
+    // the other two prefixes. `originalRectsRef` only ever measures ids
+    // FROM `sortableIds` (`onDragStart`, below) — so a `group:` id's rect
+    // was never recorded, and the old `!targetRect` guard here silently
+    // dropped every group-header hover before `isPlainDropTarget` was even
+    // checked, exactly the same failure mode `pendingId`'s own comment
+    // (`sortableIds`, below) already document-and-fixed for the pending
+    // header — this is the twin fix, but via a different mechanism: a
+    // `isPlainDropTarget` id (`period:`/`group:`/`pending:`) never actually
+    // USES its measured rect's value (see the `band: 'on'` branch right
+    // below — the band is fixed, not computed from any rect), so this
+    // queries the DOM live instead of requiring a pre-measured cache entry.
+    // A non-plain target (an actual row to reorder against) still needs
+    // its PRE-drag rect — that one stays a required, pre-measured lookup.
     if (isPlainDropTarget) {
+      const node = document.querySelector(`[data-period-drop-id="${CSS.escape(overId)}"]`)
+      if (!node) {
+        setDropTarget(null)
+        return
+      }
       setDropTarget({ overId, band: 'on' })
+      return
+    }
+
+    const targetRect = originalRectsRef.current.get(overId)
+    if (!targetRect) {
+      setDropTarget(null)
       return
     }
 
@@ -640,7 +709,7 @@ export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
     <BlockDragProvider value={dragApi}>
       <DndContext
         sensors={sensors}
-        collisionDetection={rectIntersection}
+        collisionDetection={collisionDetection}
         onDragStart={onDragStart}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
@@ -813,8 +882,32 @@ function toDateKey(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** Reverses `${scale}:${dateKey}` back into `{scale, anchor}` for a closed header's period key. */
+/**
+ * Reverses a header's own drop-target key back into `{scale, anchor}` —
+ * two different shapes reach here, both after their `period:`/`group:`
+ * prefix is already stripped:
+ *
+ *   - `${scale}:${dateKey}` (a `period:` header, `PeriodBlock`'s own id,
+ *     `toDateKey` above) — `dateKey` is a bare `YYYY-MM-DD`, so `T00:00:00`
+ *     needs appending to make it a valid anchor instant.
+ *   - `${scale}:${anchor}` (a `group:` header, `GroupingColumn`'s own id)
+ *     — `anchor` is ALREADY a full ISO instant (`ResolvedPeriod.anchor`,
+ *     "canonical instant"), e.g. `week:2026-06-22T00:00:00.000Z`.
+ *
+ * Real bug, Samuel 2026-09-21: "los bloques de periodo superior no están
+ * sirviendo como drop-target." The original `key.split(':')` (no limit)
+ * assumed shape one unconditionally — for a group id it split on EVERY
+ * colon, not just the first, silently truncating `dateKey` down to
+ * `'2026-06-22T00'` and then appending `T00:00:00` AGAIN
+ * (`'2026-06-22T00T00:00:00'`), a garbage anchor sent straight to
+ * `upsertPlanning`. Splitting on the FIRST colon only, then checking
+ * whether what's left already looks like a full instant (contains `T`),
+ * handles both shapes from one function without the caller needing to
+ * know which kind of header it got.
+ */
 function splitPeriodKey(key: string): [string, string] {
-  const [scale, dateKey] = key.split(':')
-  return [scale!, `${dateKey}T00:00:00`]
+  const sep = key.indexOf(':')
+  const scale = key.slice(0, sep)
+  const rest = key.slice(sep + 1)
+  return [scale, rest.includes('T') ? rest : `${rest}T00:00:00`]
 }

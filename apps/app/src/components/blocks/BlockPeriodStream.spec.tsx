@@ -618,6 +618,70 @@ describe('BlockPeriodStream', () => {
     })
   })
 
+  describe('cross-period: dropping onto a GROUP header (GroupingColumn) — Samuel, 2026-09-21: "los bloques de periodo superior no están sirviendo como drop-target"', () => {
+    beforeEach(() => {
+      agendaByDay.set('2026-06-15', [
+        makeBlockItem({ blockId: 'action-1', title: 'Buy milk', occurrenceAt: '2026-06-15T00:00:00.000Z' }),
+      ])
+      // A real group so GroupingColumn actually renders a `group:` header
+      // node in the DOM — the default `usePeriodsInMock` (top of this
+      // file) returns no periods at all, which means no group ever
+      // mounts, which would make this test pass FOR THE WRONG REASON (no
+      // node to find is indistinguishable from "found it, still broken").
+      // The range covers the visible window's whole a week so every
+      // rendered day (2026-06-12 through 2026-06-18, this suite's default
+      // 3-past/1-future window centred on 2026-06-15) buckets into ONE group.
+      usePeriodsInMock.mockReturnValue({
+        data: {
+          periods: [
+            {
+              system: 'gregorian',
+              scale: 'week',
+              anchor: '2026-06-22T00:00:00.000Z',
+              name: 'semana del 22',
+              from: '2026-06-08T00:00:00.000Z',
+              to: '2026-06-29T00:00:00.000Z',
+              title: null,
+            },
+          ],
+          timezone: 'UTC',
+        },
+      })
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const rowId = this.getAttribute?.('data-action-row-id')
+        if (rowId === 'action-1@2026-06-15T00:00:00.000Z') return rect(40)
+        return rect(200)
+      })
+    })
+    afterEach(() => jest.restoreAllMocks())
+
+    // Real bug: `GroupingColumn.tsx`'s own droppable id is
+    // `group:${groupScale}:${period.anchor}` — `period.anchor` is a full
+    // ISO instant (`ResolvedPeriod.anchor`, use-periods.ts's own comment:
+    // "Canonical instant"), e.g. `group:week:2026-06-15T00:00:00.000Z`, NOT
+    // the date-only `group:week:2026-06-15` shape `splitPeriodKey` assumes
+    // (`key.split(':')` expects exactly `[scale, dateKey]`). Splitting the
+    // real id on every `:` instead produces
+    // `['week', '2026-06-15T00', '00', '00.000Z']` — `dateKey` silently
+    // becomes `'2026-06-15T00'`, and the anchor sent to `upsertPlanning`
+    // is corrupted (`'2026-06-15T00T00:00:00'`), never the real date.
+    it('re-plans the block using the GROUP header\'s own real anchor, not a corrupted date from splitting every colon in a full ISO instant', () => {
+      render(<BlockPeriodStream adapter={adapter} />)
+
+      act(() => capturedHandlers!.onDragStart({ active: { id: 'action-1@2026-06-15T00:00:00.000Z' } }))
+      const event = {
+        active: { id: 'action-1@2026-06-15T00:00:00.000Z', rect: { current: { translated: rect(0) } } },
+        over: { id: 'group:week:2026-06-22T00:00:00.000Z', rect: rect(0) },
+      }
+      act(() => capturedHandlers!.onDragMove(event))
+      act(() => capturedHandlers!.onDragEnd(event))
+
+      expect(upsertPlanning).toHaveBeenCalledWith(
+        expect.objectContaining({ blockId: 'action-1', scale: 'week', anchor: '2026-06-22T00:00:00.000Z' }),
+      )
+    })
+  })
+
   describe('cross-period move: confirming whether same-period children move too', () => {
     // Samuel, 2026-09-08: moving a parent with children whose OWN planning
     // sits in the same period should ask before moving them too; children
