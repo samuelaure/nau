@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { PendingActionsSection } from './PendingActionsSection'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 import { BlockDragProvider, type BlockDragApi } from './block-drag-context'
 import type { BlockAdapter } from './block-adapter'
 import type { BlockListItem } from './block-list-item'
@@ -84,9 +84,9 @@ describe('PendingActionsSection', () => {
     usePendingMock.mockReset()
     usePendingMock.mockReturnValue({ items: [], isLoading: false })
     // The toggle store persists across tests (module-level zustand state) —
-    // same explicit reset actions-period-store.spec.ts already applies for
+    // same explicit reset block-period-store.spec.ts already applies for
     // the same reason.
-    useActionsPeriodStore.setState({ pendingSectionOverride: null, pendingSectionOverrideDate: null })
+    useBlockPeriodStore.setState({ pendingSectionOverride: null, pendingSectionOverrideDate: null })
   })
 
   it('shows the "Bandeja de acciones" header when there are items (default: expanded)', () => {
@@ -118,7 +118,7 @@ describe('PendingActionsSection', () => {
     usePendingMock.mockReturnValue({ items: [makeItem()], isLoading: false })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
     fireEvent.click(screen.getByText('Bandeja de acciones'))
-    expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('collapsed')
+    expect(useBlockPeriodStore.getState().pendingSectionOverride).toBe('collapsed')
     // Collapsed: header (with its badge) still renders, but the row list doesn't.
     expect(screen.getByText('Bandeja de acciones')).toBeInTheDocument()
     expect(screen.queryByTestId('block-list-view')).not.toBeInTheDocument()
@@ -126,16 +126,16 @@ describe('PendingActionsSection', () => {
 
   it('a second header click cycles collapsed -> expanded, not to hidden', () => {
     usePendingMock.mockReturnValue({ items: [makeItem()], isLoading: false })
-    useActionsPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2026-01-01' })
+    useBlockPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2026-01-01' })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
     fireEvent.click(screen.getByText('Bandeja de acciones'))
-    expect(useActionsPeriodStore.getState().pendingSectionOverride).toBe('expanded')
+    expect(useBlockPeriodStore.getState().pendingSectionOverride).toBe('expanded')
     expect(screen.getByTestId('block-list-view')).toBeInTheDocument()
   })
 
   it('stays collapsed (header only) when pendingSectionOverride is "collapsed" from the store', () => {
     usePendingMock.mockReturnValue({ items: [makeItem()], isLoading: false })
-    useActionsPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2026-01-01' })
+    useBlockPeriodStore.setState({ pendingSectionOverride: 'collapsed', pendingSectionOverrideDate: '2026-01-01' })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
     expect(screen.getByText('Bandeja de acciones')).toBeInTheDocument()
     expect(screen.queryByTestId('block-list-view')).not.toBeInTheDocument()
@@ -143,7 +143,7 @@ describe('PendingActionsSection', () => {
 
   it('renders nothing when pendingSectionOverride is "hidden", even with items present', () => {
     usePendingMock.mockReturnValue({ items: [makeItem()], isLoading: false })
-    useActionsPeriodStore.setState({ pendingSectionOverride: 'hidden', pendingSectionOverrideDate: '2026-01-01' })
+    useBlockPeriodStore.setState({ pendingSectionOverride: 'hidden', pendingSectionOverrideDate: '2026-01-01' })
     renderSection(<PendingActionsSection adapter={dummyAdapter} />)
     expect(screen.queryByText('Bandeja de acciones')).not.toBeInTheDocument()
   })

@@ -6,7 +6,7 @@ import type { BlockListItem } from './block-list-item'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { usePeriodAt, usePeriodsIn } from '@/core/periods/use-periods'
 import { notify } from '@/core/notifications/notifications-store'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 
 jest.mock('@/core/identity/workspace-store')
 jest.mock('@/core/periods/use-periods')
@@ -171,7 +171,7 @@ describe('BlockPeriodStream', () => {
     jest.useFakeTimers().setSystemTime(localNoon)
 
     // BlockPeriodStream's navigation state now lives in a module-level
-    // Zustand store (actions-period-store.ts, lifted out so a topbar
+    // Zustand store (block-period-store.ts, lifted out so a topbar
     // scale picker can reach it — nau#, 2026-09-08), which means it
     // otherwise SURVIVES across tests in this file, unlike the old local
     // `useState`s it replaced. Reset to the store's own defaults after
@@ -179,7 +179,7 @@ describe('BlockPeriodStream', () => {
     // `new Date()` at reset time, so resetting before faking the clock
     // would compute it against the real wall clock instead of this
     // suite's fixed 2026-06-15.
-    useActionsPeriodStore.setState({
+    useBlockPeriodStore.setState({
       scale: 'day',
       center: new Date(2026, 5, 15),
       past: 3,

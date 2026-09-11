@@ -7,7 +7,7 @@ import type { BlockListItem } from './block-list-item'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
 import { useBlockDrag } from './block-drag-context'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 
 jest.mock('@/core/identity/workspace-store')
 jest.mock('@/core/notifications/notifications-store', () => ({ notify: jest.fn() }))
@@ -124,7 +124,7 @@ describe('BlockListView', () => {
     // touches — the store persists across tests (module-level state), so
     // it needs the same explicit reset BlockPeriodStream.spec.tsx already
     // applies for the same reason.
-    useActionsPeriodStore.setState({ showSubPeriods: false, showCompleted: true })
+    useBlockPeriodStore.setState({ showSubPeriods: false, showCompleted: true })
     useBlockDragMock.mockReturnValue({
       registerPeriod: (p: any) => {
         lastRegistered = p
@@ -699,7 +699,7 @@ describe('BlockListView', () => {
     })
 
     it('passes includeSubPeriods: true once the store toggle is on', () => {
-      useActionsPeriodStore.setState({ showSubPeriods: true })
+      useBlockPeriodStore.setState({ showSubPeriods: true })
       const usePeriodSpy = jest.spyOn(adapter, 'usePeriod')
       render(<BlockListView anchor={new Date('2026-01-01')} adapter={adapter} />)
       expect(usePeriodSpy).toHaveBeenCalledWith(expect.objectContaining({ includeSubPeriods: true }))
@@ -714,7 +714,7 @@ describe('BlockListView', () => {
     })
 
     it('hides completed root items once the toggle is off', () => {
-      useActionsPeriodStore.setState({ showCompleted: false })
+      useBlockPeriodStore.setState({ showCompleted: false })
       usePeriodReturn = {
         items: [
           makeItem({ blockId: 'done-1', title: 'Done one', done: true }),
@@ -734,7 +734,7 @@ describe('BlockListView', () => {
       // already covers "parent outside the period" — this is the same
       // mechanism triggered by a different filter, per this file's own
       // comment on `owed` in the roots/childrenOf memo.
-      useActionsPeriodStore.setState({ showCompleted: false })
+      useBlockPeriodStore.setState({ showCompleted: false })
       usePeriodReturn = {
         items: [
           makeItem({ blockId: 'parent-done', title: 'Parent done', done: true, occurrenceAt: '2026-01-01T00:00:00.000Z' }),
@@ -754,7 +754,7 @@ describe('BlockListView', () => {
     })
 
     it('does not touch `order` (the drag context\'s registered items) — hiding is presentation-only', () => {
-      useActionsPeriodStore.setState({ showCompleted: false })
+      useBlockPeriodStore.setState({ showCompleted: false })
       usePeriodReturn = {
         items: [
           makeItem({ blockId: 'done-1', title: 'Done one', done: true }),

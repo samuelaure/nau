@@ -8,7 +8,7 @@ import { toKey, type Granularity } from '@/actions/periods'
 import { BlockRow } from './BlockRow'
 import { BlockEditor } from '@/components/editor/BlockEditor'
 import { useBlockDrag, type RegisteredPeriod } from './block-drag-context'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 import type { BlockListItem } from './block-list-item'
 import type { BlockAdapter } from './block-adapter'
 import type { Block } from '@9nau/types'
@@ -35,7 +35,7 @@ const isRootItem = (item: BlockListItem, owed: ReadonlySet<string>): boolean => 
  * post-generalization Actions wrapper) and
  * `components/references/ReferencesListView.tsx` for the two hydrations.
  *
- * `showSubPeriods`/`showCompleted` still read `useActionsPeriodStore`
+ * `showSubPeriods`/`showCompleted` still read `useBlockPeriodStore`
  * directly (not passed through the adapter) — Samuel asked for these
  * controls stream-wide, in the topbar, applying to EVERY visible period
  * regardless of which domain hydrates it (2026-09-11). A future second
@@ -96,8 +96,8 @@ export function BlockListView({
   const dateKey = toKey(anchor)
   const periodKey = periodKeyOverride ?? `${scale}:${dateKey}`
 
-  const showSubPeriods = useActionsPeriodStore((s) => s.showSubPeriods)
-  const showCompleted = useActionsPeriodStore((s) => s.showCompleted)
+  const showSubPeriods = useBlockPeriodStore((s) => s.showSubPeriods)
+  const showCompleted = useBlockPeriodStore((s) => s.showCompleted)
 
   // Called UNCONDITIONALLY, even when `source` is set — a ternary that
   // skipped this call for some renders would violate the actual rules of

@@ -29,7 +29,7 @@ export function readPersisted<T extends string>(key: string, isValid: (value: st
 }
 
 /**
- * Same rule, for a plain boolean field (`actions-period-store.ts`'s
+ * Same rule, for a plain boolean field (`block-period-store.ts`'s
  * `showSubPeriods`/`showCompleted`) — the enum-shaped `readPersisted` above
  * would need a two-value `isValid` for this anyway, so this is that, spelled
  * out once instead of at every boolean call site.

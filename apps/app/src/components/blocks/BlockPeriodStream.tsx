@@ -22,7 +22,7 @@ import { PeriodBlock } from './PeriodBlock'
 import { PendingActionsSection } from './PendingActionsSection'
 import { GroupingColumn, ROW_GAP_PX } from '@/components/actions/GroupingColumn'
 import { superGranularity } from '@/actions/periods'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 import {
   BlockDragProvider,
   periodRowId,
@@ -66,13 +66,13 @@ import type { BlockAdapter } from './block-adapter'
 const GROUP_COLUMN_WIDTH_PX = 32 + 12
 export function BlockPeriodStream({ adapter }: { adapter: BlockAdapter }) {
   const activeWorkspaceId = useActiveWorkspaceId()
-  const scale = useActionsPeriodStore((s) => s.scale)
-  const center = useActionsPeriodStore((s) => s.center)
-  const past = useActionsPeriodStore((s) => s.past)
-  const future = useActionsPeriodStore((s) => s.future)
-  const setPast = useActionsPeriodStore((s) => s.setPast)
-  const setFuture = useActionsPeriodStore((s) => s.setFuture)
-  const navigate = useActionsPeriodStore((s) => s.navigate)
+  const scale = useBlockPeriodStore((s) => s.scale)
+  const center = useBlockPeriodStore((s) => s.center)
+  const past = useBlockPeriodStore((s) => s.past)
+  const future = useBlockPeriodStore((s) => s.future)
+  const setPast = useBlockPeriodStore((s) => s.setPast)
+  const setFuture = useBlockPeriodStore((s) => s.setFuture)
+  const navigate = useBlockPeriodStore((s) => s.navigate)
 
   const anchors = React.useMemo(
     () => anchorRun(scale, past, future, center),

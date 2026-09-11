@@ -11,7 +11,7 @@ import type { ScaleId } from '@nau/time'
 import { subGranularity, toKey } from '@/actions/periods'
 import { BlockListView } from './BlockListView'
 import { periodRowId, useBlockDrag } from './block-drag-context'
-import { useActionsPeriodStore } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 import type { BlockAdapter } from './block-adapter'
 
 /**
@@ -55,7 +55,7 @@ export function PeriodBlock({
   // opacidad/opaco)" — applies to both Actions and References equally,
   // which is exactly why this lives in the generic PeriodBlock rather than
   // being duplicated per domain.
-  const streamShowsSubPeriods = useActionsPeriodStore((s) => s.showSubPeriods)
+  const streamShowsSubPeriods = useBlockPeriodStore((s) => s.showSubPeriods)
   const { items } = adapter.usePeriod({
     date: toKey(anchor),
     scale,

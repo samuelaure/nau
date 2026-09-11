@@ -4,27 +4,35 @@ import { Layers, CheckSquare, Inbox } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { GRANULARITIES } from '@/actions/periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { useActionsAdapter } from './use-actions-adapter'
+import { useActionsAdapter } from '@/components/actions/use-actions-adapter'
 import { useReferencesAdapter } from '@/references/use-references-adapter'
-import type { BlockAdapter } from '@/components/blocks/block-adapter'
+import type { BlockAdapter } from './block-adapter'
 import {
-  useActionsPeriodStore,
+  useBlockPeriodStore,
   resolvePendingSectionState,
   nextPendingSectionState,
-} from './actions-period-store'
+} from './block-period-store'
 
 /**
- * Acciones' own topbar controls — a scale picker (día/semana/mes/
- * trimestre/año) plus two display toggles. Samuel, 2026-09-08: "no tengo
- * forma de navegar entre escalas. Implementa una solución." — before this,
- * the only way to change `ActionsPeriodStream`'s scale was drilling down
- * from a `PeriodBlock` (finer) or clicking a `GroupingColumn` block
- * (coarser); there was no direct way to jump to an arbitrary scale.
+ * The shared topbar controls for both the Acciones and References tabs —
+ * a scale picker (día/semana/mes/trimestre/año) plus two display toggles.
+ * Samuel, 2026-09-08: "no tengo forma de navegar entre escalas. Implementa
+ * una solución." — before this, the only way to change `BlockPeriodStream`'s
+ * scale was drilling down from a `PeriodBlock` (finer) or clicking a
+ * `GroupingColumn` block (coarser); there was no direct way to jump to an
+ * arbitrary scale.
+ *
+ * Moved here from `components/actions/ActionsPeriodControls.tsx` (git
+ * history has the pre-move file) alongside `block-period-store.ts` —
+ * Samuel, 2026-09-21: "it have 'Actions' on its name" — this component was
+ * already shared between both tabs (`activeTab` prop below, since
+ * 2026-09-20's own References bandeja generalization), so its Actions-
+ * branded file path/name was the same gap the store's move fixed.
  *
  * The two toggles are Samuel's own follow-up, 2026-09-11: "debería haber
  * un toggle show/no-show" for sub-period rollup (a day's action inside a
  * week view, a habit's every occurrence inside a month) — off by default,
- * matching `actions-period-store.ts`'s own `showSubPeriods` default — and
+ * matching `block-period-store.ts`'s own `showSubPeriods` default — and
  * "otro toggle para mostrar o no las tareas completadas", on by default
  * (today's implicit behaviour). Both render as icon-only pressed buttons,
  * same visual language `BandejaControls.tsx`'s own grid/list toggle
@@ -33,7 +41,7 @@ import {
  * for width with five scale buttons already sharing the same bar.
  *
  * Same pattern `BandejaControls.tsx` already established: a tab's own
- * controls read a small store (`actions-period-store.ts`) and render
+ * controls read a small store (`block-period-store.ts`) and render
  * inside `ContentTopBar`'s already-generic `tabControls` slot
  * (`home/page.tsx`), rather than the stream needing to expose its state
  * as props threaded through the page. `navigate` re-centres on the
@@ -43,14 +51,14 @@ import {
  * `PeriodBlock`'s own drill-down centres on the specific block clicked
  * rather than resetting to now.
  */
-export function ActionsPeriodControls({ activeTab }: { activeTab: 'acciones' | 'references' }) {
-  const scale = useActionsPeriodStore((s) => s.scale)
-  const navigate = useActionsPeriodStore((s) => s.navigate)
-  const center = useActionsPeriodStore((s) => s.center)
-  const showSubPeriods = useActionsPeriodStore((s) => s.showSubPeriods)
-  const setShowSubPeriods = useActionsPeriodStore((s) => s.setShowSubPeriods)
-  const showCompleted = useActionsPeriodStore((s) => s.showCompleted)
-  const setShowCompleted = useActionsPeriodStore((s) => s.setShowCompleted)
+export function BlockPeriodControls({ activeTab }: { activeTab: 'acciones' | 'references' }) {
+  const scale = useBlockPeriodStore((s) => s.scale)
+  const navigate = useBlockPeriodStore((s) => s.navigate)
+  const center = useBlockPeriodStore((s) => s.center)
+  const showSubPeriods = useBlockPeriodStore((s) => s.showSubPeriods)
+  const setShowSubPeriods = useBlockPeriodStore((s) => s.setShowSubPeriods)
+  const showCompleted = useBlockPeriodStore((s) => s.showCompleted)
+  const setShowCompleted = useBlockPeriodStore((s) => s.setShowCompleted)
 
   // Both called unconditionally (rules of hooks) — only one's result is
   // actually used, picked by `activeTab` below. Same "call every domain
@@ -124,13 +132,11 @@ export function ActionsPeriodControls({ activeTab }: { activeTab: 'acciones' | '
  * inbox icon." The badge's move OFF the tab label happens in
  * `home/page.tsx` (its own `homeTabs` memo only sets `badgeCount` on
  * 'acciones' while a DIFFERENT tab is active) — this component only
- * renders the icon's own half of that handoff, since it's only ever
- * mounted at all while the Acciones tab IS active (`tabControls`'s own
- * per-tab render in `home/page.tsx`).
+ * renders the icon's own half of that handoff.
  *
  * Drives the exact same `pendingSectionOverride` store field
  * `PendingActionsSection` itself resolves against — `resolvePendingSectionState`/
- * `nextPendingSectionState` (`actions-period-store.ts`, full click-cycle
+ * `nextPendingSectionState` (`block-period-store.ts`, full click-cycle
  * spec in their own comments) are the one shared source of truth for what
  * "next state" means, so this icon and the section's own header (which
  * has its OWN, narrower click behavior — see
@@ -144,15 +150,15 @@ export function ActionsPeriodControls({ activeTab }: { activeTab: 'acciones' | '
  * `PendingActionsSection` itself had before that fix: unfiltered by kind,
  * so this icon's badge would count BOTH Actions and References items no
  * matter which tab was active, labeled "bandeja de acciones" even while
- * showing References' own inbox. `ActionsPeriodControls` (this icon's only
+ * showing References' own inbox. `BlockPeriodControls` (this icon's only
  * caller) already resolves the right adapter for the active tab — this
  * component just reads `adapter.usePending`/`adapter.pendingLabel` instead
  * of assuming Actions.
  */
 function InboxToggle({ adapter }: { adapter: BlockAdapter }) {
   const workspaceId = useActiveWorkspaceId()
-  const override = useActionsPeriodStore((s) => s.pendingSectionOverride)
-  const setOverride = useActionsPeriodStore((s) => s.setPendingSectionOverride)
+  const override = useBlockPeriodStore((s) => s.pendingSectionOverride)
+  const setOverride = useBlockPeriodStore((s) => s.setPendingSectionOverride)
 
   const { items } = adapter.usePending?.({ workspaceId: workspaceId ?? undefined }) ?? { items: undefined }
   const count = items?.length ?? 0

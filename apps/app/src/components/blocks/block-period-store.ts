@@ -3,18 +3,33 @@ import type { ScaleId } from '@nau/time'
 import { readPersistedBoolean } from '@/lib/state/persisted-field'
 
 /**
- * `ActionsPeriodStream`'s own navigation state — scale, the anchor its
+ * `BlockPeriodStream`'s own navigation state — scale, the anchor its
  * window is centred on, and how far past/future is currently loaded.
  *
- * Lifted out of `ActionsPeriodStream`'s local `useState`s into a store, per
- * Samuel's own request (2026-09-08: "no tengo forma de navegar entre
- * escalas — implementa una solución") and his direction on where the
+ * Moved here from `components/actions/actions-period-store.ts` (git history
+ * has the pre-move file) — Samuel, 2026-09-21: "it have 'Actions' on its
+ * name" — a real naming gap, not cosmetic: by the time of the move this
+ * store was already shared by BOTH the Acciones and References tabs
+ * (`BlockPeriodStream`/`BlockListView`/`PendingActionsSection`/
+ * `BlockPeriodControls` all read it, none of them Actions-specific), the
+ * same generalization `BlockAdapter`/`Planning` already went through —
+ * this store was the one piece still living under `components/actions/`
+ * with an Actions-branded name and file path, unlike everything else in
+ * `components/blocks/` it now sits alongside. `localStorage` keys keep
+ * their OLD `nau:actions-*` prefix on purpose (unchanged below) — renaming
+ * those would silently drop a returning user's `showSubPeriods`/
+ * `showCompleted`/pending-section choices, a real behavior regression for
+ * a file move that owes them nothing.
+ *
+ * Originally lifted out of `ActionsPeriodStream`'s local `useState`s into a
+ * store, per Samuel's own request (2026-09-08: "no tengo forma de navegar
+ * entre escalas — implementa una solución") and his direction on where the
  * scale-picker UI should live: `BandejaControls.tsx`'s existing pattern —
  * a tab's own controls read a store here, then render inside
  * `ContentTopBar`'s already-generic `tabControls` slot (`home/page.tsx`),
  * with no prop drilling between the topbar and the stream itself. Without
  * this store, a scale picker in the topbar would have no way to reach
- * `ActionsPeriodStream`'s state short of lifting it all the way up through
+ * `BlockPeriodStream`'s state short of lifting it all the way up through
  * `home/page.tsx` — this is the smaller, already-proven move.
  *
  * NOT persisted to `localStorage` — unlike `notes-view-store.ts`'s
@@ -24,7 +39,7 @@ import { readPersistedBoolean } from '@/lib/state/persisted-field'
  * than reopening wherever a past session happened to leave off.
  */
 
-interface ActionsPeriodState {
+interface BlockPeriodState {
   scale: ScaleId
   /** The instant the visible window is centred on — local midnight of "today" by default; see `navigate`'s own comment for why callers should go through it rather than setting this directly. */
   center: Date
@@ -98,6 +113,9 @@ interface ActionsPeriodState {
   hydrateFromStorage: () => void
 }
 
+// Keys kept unchanged from the pre-move `actions-period-store.ts` — see
+// this file's own header comment on why a returning user's storage
+// shouldn't silently reset just because the store moved files.
 const SHOW_SUB_PERIODS_KEY = 'nau:actions-show-sub-periods'
 const SHOW_COMPLETED_KEY = 'nau:actions-show-completed'
 const PENDING_SECTION_STATE_KEY = 'nau:actions-pending-section-state'
@@ -110,13 +128,13 @@ function todayLocalDateKey(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
-/** Local midnight — see `ActionsPeriodStream`'s own retired comment (now here) on why: `new Date()` evaluated once during SSR and again during client hydration lands milliseconds apart, and once `anchor.toISOString()` started reaching the DOM as a real attribute (`data-row-key`, for GroupingColumn's height measurement) that drift surfaced as a real hydration warning, confirmed live. Truncating to local Y/M/D fields removes the millisecond/second/minute/hour instability — "today" as a calendar date is stable within the same day regardless of the exact instant either render pass runs at. */
+/** Local midnight — see `BlockPeriodStream`'s own retired comment (now here) on why: `new Date()` evaluated once during SSR and again during client hydration lands milliseconds apart, and once `anchor.toISOString()` started reaching the DOM as a real attribute (`data-row-key`, for GroupingColumn's height measurement) that drift surfaced as a real hydration warning, confirmed live. Truncating to local Y/M/D fields removes the millisecond/second/minute/hour instability — "today" as a calendar date is stable within the same day regardless of the exact instant either render pass runs at. */
 function todayLocalMidnight(): Date {
   const now = new Date()
   return new Date(now.getFullYear(), now.getMonth(), now.getDate())
 }
 
-export const useActionsPeriodStore = create<ActionsPeriodState>((set) => ({
+export const useBlockPeriodStore = create<BlockPeriodState>((set) => ({
   scale: 'day',
   center: todayLocalMidnight(),
   past: 3,

@@ -98,7 +98,7 @@ export const useAgenda = (params: {
    * 2026-09-11: "eso no debería ser así, al menos no de forma
    * predeterminada." Omitted or `false` matches the server's own default
    * (`OccurrencesService.ViewQuery.includeSubPeriods`); only the literal
-   * `true` opts in, driven by ActionsPeriodControls' own toggle.
+   * `true` opts in, driven by BlockPeriodControls' own toggle.
    */
   includeSubPeriods?: boolean
 }) =>

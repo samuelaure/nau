@@ -5,7 +5,7 @@ import { useDroppable } from '@dnd-kit/core'
 import { ChevronDown, ChevronRight, Inbox } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { useActionsPeriodStore, resolvePendingSectionState, nextPendingSectionStateFromHeaderClick } from '@/components/actions/actions-period-store'
+import { useBlockPeriodStore, resolvePendingSectionState, nextPendingSectionStateFromHeaderClick } from '@/components/blocks/block-period-store'
 import { BlockListView } from './BlockListView'
 import { pendingRowId } from './block-drag-context'
 import type { BlockAdapter } from './block-adapter'
@@ -21,12 +21,12 @@ import type { BlockAdapter } from './block-adapter'
  * genuinely invisible anywhere in the UI once ordered.
  *
  * Three-way state (`resolvePendingSectionState`/`nextPendingSectionState`,
- * `actions-period-store.ts` — see those functions' own comments for the
+ * `block-period-store.ts` — see those functions' own comments for the
  * full click-cycle spec): `'expanded'`/`'collapsed'`/`'hidden'`, resolved
  * from the store's own `pendingSectionOverride` (today's explicit choice,
  * if any) falling back to item-count ("hay items -> expandida, no hay ->
  * oculta"). The topbar's own inbox icon (`InboxToggle`,
- * `ActionsPeriodControls.tsx`) drives the SAME resolver against the SAME
+ * `BlockPeriodControls.tsx`) drives the SAME resolver against the SAME
  * store, so clicking either one moves the section through the identical
  * cycle — there is no second, independent toggle here now; this component
  * only READS the resolved state to decide what to render, it never
@@ -69,8 +69,8 @@ import type { BlockAdapter } from './block-adapter'
 const PLACEHOLDER_ANCHOR = new Date(0)
 export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
   const workspaceId = useActiveWorkspaceId()
-  const override = useActionsPeriodStore((s) => s.pendingSectionOverride)
-  const setOverride = useActionsPeriodStore((s) => s.setPendingSectionOverride)
+  const override = useBlockPeriodStore((s) => s.pendingSectionOverride)
+  const setOverride = useBlockPeriodStore((s) => s.setPendingSectionOverride)
 
   // Samuel, 2026-09-20: "no es Actions-only... Actions, References,
   // Journal y Finance lo usarán de la misma forma" — this used to call
@@ -117,7 +117,7 @@ export function PendingActionsSection({ adapter }: { adapter: BlockAdapter }) {
         {/* Click cycles expanded<->collapsed only — never hides. Samuel,
             2026-09-19: "comportamiento normal esperado de una sección
             toggleable." Hiding is the topbar's own InboxToggle
-            (ActionsPeriodControls.tsx) — the one control that reaches
+            (BlockPeriodControls.tsx) — the one control that reaches
             'hidden', since once hidden this header no longer renders at
             all to click on. */}
         <button

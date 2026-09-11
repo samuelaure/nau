@@ -11,7 +11,7 @@ import { BlockEditor } from '@/components/editor/BlockEditor'
 import { BandejaGeneral } from '@/components/home/BandejaGeneral'
 import { BandejaControls } from '@/components/home/BandejaControls'
 import { ActionsPeriodStream } from '@/components/actions/ActionsPeriodStream'
-import { ActionsPeriodControls } from '@/components/actions/ActionsPeriodControls'
+import { BlockPeriodControls } from '@/components/blocks/BlockPeriodControls'
 import { ReferencesPeriodStream } from '@/components/references/ReferencesPeriodStream'
 import { ContentTopBar, type ContentTabDef } from '@/core/shell/content-topbar'
 import { Breadcrumb } from '@/core/shell/breadcrumb'
@@ -119,7 +119,7 @@ export default function HomePage() {
   // con elementos en su bandeja muestra su badge counter junto a su
   // nombre... pero al abrirla, el badge se quita de allí para mostrarse en
   // el inbox icon." The count itself is unchanged (still fetched, still
-  // real) — only WHERE it's drawn moves, to `ActionsPeriodControls`'s own
+  // real) — only WHERE it's drawn moves, to `BlockPeriodControls`'s own
   // `InboxToggle` (mounted in `tabControls` below, only while this tab is
   // active), so the same number is never shown in two places on screen at
   // once.
@@ -175,7 +175,7 @@ export default function HomePage() {
             // `pendingLabel` its InboxToggle should read (2026-09-20's own
             // bandeja generalization) — without it, the icon would keep
             // reading Actions' own data and label even on the References tab.
-            <ActionsPeriodControls activeTab={activeTab} />
+            <BlockPeriodControls activeTab={activeTab} />
           ) : undefined
         }
         breadcrumb={<Breadcrumb items={[{ id: 'home', label: 'Inicio', onClick: () => {} }]} />}
