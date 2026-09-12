@@ -735,6 +735,26 @@
         }
       }
     },
+    "/time/planning/by-block/{blockId}": {
+      "delete": {
+        "operationId": "TimeController_removePlanningByBlockId",
+        "parameters": [
+          {
+            "name": "blockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/events": {
       "post": {
         "operationId": "EventsController_create",
@@ -924,6 +944,46 @@
         }
       }
     },
+    "/references/notes/review-aggregate": {
+      "get": {
+        "operationId": "ReferencesController_getReviewAggregate",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/references/notes/review-aggregate/complete": {
+      "post": {
+        "operationId": "ReferencesController_completeReviewAggregate",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/references/notes/{id}": {
       "get": {
         "operationId": "ReferencesController_get",
@@ -989,6 +1049,70 @@
       },
       "delete": {
         "operationId": "ReferencesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/references/notes/{id}/elevate": {
+      "post": {
+        "operationId": "ReferencesController_elevate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ElevateNoteBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      },
+      "delete": {
+        "operationId": "ReferencesController_unelevate",
         "parameters": [
           {
             "name": "id",
@@ -1204,6 +1328,22 @@
           },
           {
             "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "system",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeSubPeriods",
             "required": true,
             "in": "query",
             "schema": {
@@ -2931,6 +3071,10 @@
         "properties": {}
       },
       "UpdateNoteBody": {
+        "type": "object",
+        "properties": {}
+      },
+      "ElevateNoteBody": {
         "type": "object",
         "properties": {}
       },
