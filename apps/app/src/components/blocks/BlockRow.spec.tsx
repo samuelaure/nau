@@ -2,15 +2,29 @@ import { render, screen, fireEvent, act } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { DndContext } from '@dnd-kit/core'
 import { SortableContext } from '@dnd-kit/sortable'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BlockRow } from './BlockRow'
+import { apiClient } from '@/lib/api-client'
 import type { BlockListItem } from './block-list-item'
+
+// The right cluster's own calendar icon now opens PlanningModal (2026-09-12)
+// directly, with no callback prop — `useQuery`/`useMutation` inside it need
+// a real QueryClientProvider ancestor, same reasoning the DndContext/
+// SortableContext wrapper below already documents for useSortable.
+jest.mock('@/lib/api-client', () => ({
+  apiClient: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
+}))
+const apiClientMock = apiClient as jest.Mocked<typeof apiClient>
+const queryClient = new QueryClient()
 
 // useSortable needs a real DndContext/SortableContext ancestor — same
 // wrapping AgendaView.tsx uses in production for AgendaRow.
 const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <DndContext>
-    <SortableContext items={['action-1@2026-01-01T00:00:00.000Z']}>{children}</SortableContext>
-  </DndContext>
+  <QueryClientProvider client={queryClient}>
+    <DndContext>
+      <SortableContext items={['action-1@2026-01-01T00:00:00.000Z']}>{children}</SortableContext>
+    </DndContext>
+  </QueryClientProvider>
 )
 
 const makeItem = (overrides: Partial<BlockListItem> = {}): BlockListItem => ({
@@ -46,6 +60,9 @@ const noop = () => {}
 describe('BlockRow', () => {
   beforeEach(() => {
     jest.useFakeTimers()
+    jest.clearAllMocks()
+    queryClient.clear()
+    apiClientMock.get.mockResolvedValue(null)
   })
 
   afterEach(() => {
@@ -404,7 +421,7 @@ describe('BlockRow', () => {
     expect(onOpenInBlockEditor).toHaveBeenCalledTimes(1)
   })
 
-  it('the calendar (move to) icon is a disabled placeholder when onMoveTo is not provided', () => {
+  it('the calendar icon opens PlanningModal directly, for this row\'s own blockId — the old onMoveTo?: () => void prop never had a real provider (every caller left it undefined, permanently disabled); replaced 2026-09-12', async () => {
     render(
       <BlockRow
         item={makeItem()}
@@ -424,7 +441,12 @@ describe('BlockRow', () => {
       />,
       { wrapper },
     )
-    expect(screen.getByTitle(/próximamente \(navegador jerárquico/)).toBeDisabled()
+    const calendarButton = screen.getByTitle('Planificación')
+    expect(calendarButton).not.toBeDisabled()
+    fireEvent.click(calendarButton)
+    expect(screen.getByRole('dialog', { name: 'Planificación' })).toBeInTheDocument()
+    await act(async () => {})
+    expect(apiClientMock.get).toHaveBeenCalledWith('/time/planning/action-1')
   })
 
   it('the person (assign) icon is always a disabled placeholder — no backend concept exists', () => {

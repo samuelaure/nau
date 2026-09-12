@@ -8,6 +8,7 @@ import { GripVertical, ChevronDown, ChevronRight, Check, X, CalendarClock, User,
 import { cn } from '@9nau/ui/lib/utils'
 import { EditableText } from '@/components/journal/EditableText'
 import { useContextMenuPosition } from '@/core/ui/use-context-menu-position'
+import { PlanningModal } from './PlanningModal'
 import { doneStyleFor, type BlockListItem } from './block-list-item'
 
 /**
@@ -84,7 +85,6 @@ export function BlockRow({
   onTitleChange,
   onEstimateChange,
   onOpenInBlockEditor,
-  onMoveTo,
   onAssign,
   level = 0,
   dropIndicator = null,
@@ -126,8 +126,6 @@ export function BlockRow({
    */
   onEstimateChange: (nextMinutes: number | null) => void
   onOpenInBlockEditor: () => void
-  /** Calendar icon — "move to" a period/project. Disabled placeholder until nau#149's hierarchical navigator lands. */
-  onMoveTo?: () => void
   /** Person icon — "assign to". No backend concept exists for this yet in either domain — always a disabled placeholder today. See nau#158. */
   onAssign?: () => void
   level?: number
@@ -183,6 +181,15 @@ export function BlockRow({
   // en el checkmark para reemplazarlo por el right-click con trackeo de
   // posición para que el menú se posicione donde está el mouse."
   const [menuPosition, setMenuPosition] = React.useState<{ x: number; y: number } | null>(null)
+  // The right cluster's own calendar icon opens the global Planning modal
+  // directly — `item.blockId` is already on hand, no need for
+  // `BlockListView` to thread a callback down just to open something this
+  // row already has everything to open itself. Replaces the old
+  // `onMoveTo?: () => void` prop (never had a real provider — every caller
+  // left it `undefined`, so the button was permanently disabled) — see
+  // this component's own comment on the button below for the ambiguity
+  // that prop name carried before this fix.
+  const [isPlanningOpen, setIsPlanningOpen] = React.useState(false)
   // Flips the menu up/left instead of overflowing the viewport's
   // bottom/right edge — Samuel, 2026-09-18. See the hook's own comment for
   // why this couldn't just be a fixed {left, top} at the click coordinate.
@@ -506,22 +513,21 @@ export function BlockRow({
       {/* Estimated-duration badge — click to edit/assign. See EstimateBadge's own comment for why it's a small popover rather than an inline swap like the title's. Last of the informational badges, right before the right-side action cluster, since it's interactive (not just informational) the way every badge above it is. */}
       <EstimateBadge minutes={item.estimateMinutes} onChange={onEstimateChange} />
 
-      {/* Right cluster: calendar (move to) / person (assign) / open-in-BlockEditor. flex-1 above already opened the gap. */}
+      {/* Right cluster: calendar (planificación) / person (assign) / open-in-BlockEditor. flex-1 above already opened the gap. */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <button
           onClick={(e) => {
             e.stopPropagation()
-            onMoveTo?.()
+            setIsPlanningOpen(true)
           }}
-          disabled={!onMoveTo}
-          title={onMoveTo ? 'Mover a…' : 'Mover a… — próximamente (navegador jerárquico, nau#149)'}
-          className={cn(
-            'rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700',
-            !onMoveTo && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-gray-400',
-          )}
+          title="Planificación"
+          className="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700"
         >
           <CalendarClock className="h-4 w-4" />
         </button>
+        {isPlanningOpen && (
+          <PlanningModal blockId={item.blockId} onClose={() => setIsPlanningOpen(false)} />
+        )}
         <button
           onClick={(e) => {
             e.stopPropagation()

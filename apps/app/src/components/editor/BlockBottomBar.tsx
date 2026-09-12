@@ -26,13 +26,14 @@ import { BlockToolbar } from './BlockToolbar'
  * display an inline message the user didn't ask to see.
  */
 export function BlockBottomBar({
-  isHabit,
+  blockId,
   onDelete,
   canDelete = true,
   showClose = true,
   onClose,
 }: {
-  isHabit?: boolean
+  /** Null for a block that doesn't exist yet (BlockEditor's "capture a new note" mode) — disables the Planificación button, see BlockToolbar's own comment. */
+  blockId: string | null
   onDelete: () => void
   canDelete?: boolean
   /** `NoteCard`'s on-hover row passes `false` — nothing is open, so there is nothing to close. */
@@ -42,7 +43,7 @@ export function BlockBottomBar({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <BlockToolbar isHabit={isHabit} onDelete={onDelete} canDelete={canDelete} />
+      <BlockToolbar blockId={blockId} onDelete={onDelete} canDelete={canDelete} />
 
       {showClose && (
         <button

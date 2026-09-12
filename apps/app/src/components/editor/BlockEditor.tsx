@@ -280,14 +280,14 @@ export function BlockEditor({
         )}
 
         <BlockBottomBar
-          // Recurrence ("isHabit") lives on the agenda occurrence shape
-          // (use-agenda-api.ts), not on Block — BlockEditor only ever holds
-          // a Block, so there's no real source for this here yet. The old
-          // computation read a `schedule.rrule` field Block never had (a
-          // shape abandoned in nau#93); dropped rather than left pretending
-          // to work. Wire this once BlockEditor can be opened with agenda
-          // context, or drop the prop if that never happens.
-          isHabit={false}
+          // `block?.id ?? null` — PlanningModal (inside BlockToolbar, inside
+          // this) reads the real Planning itself via useGetPlanning, so
+          // this no longer needs to carry isHabit/recurrence through props
+          // the way the old disabled "Frecuencia" button's comment used to
+          // explain the gap for. Null while `block` doesn't exist yet
+          // (BlockEditor's own "capture a new note" mode) correctly
+          // disables the Planificación button — nothing real to plan.
+          blockId={block?.id ?? null}
           onDelete={handleDelete}
           canDelete={!!block}
           onClose={commit}

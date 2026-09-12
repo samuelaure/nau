@@ -95,7 +95,7 @@ export function NoteCard({ note }: NoteCardProps) {
       {/* The exact same bottom bar BlockEditor's open editor renders — see
           BlockBottomBar.tsx. showClose=false: nothing is open here. */}
       <div className="px-2 pb-2 opacity-0 transition-opacity group-hover:opacity-100">
-        <BlockBottomBar onDelete={() => deleteNote.mutate(note.id)} showClose={false} />
+        <BlockBottomBar blockId={note.id} onDelete={() => deleteNote.mutate(note.id)} showClose={false} />
       </div>
 
       {/*

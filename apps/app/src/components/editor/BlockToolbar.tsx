@@ -1,31 +1,43 @@
 'use client'
 
 import * as React from 'react'
-import { Trash, Tag, Repeat, Clock, Calendar, MoreVertical } from 'lucide-react'
+import { Trash, Tag, CalendarClock, MoreVertical } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
+import { PlanningModal } from '@/components/blocks/PlanningModal'
 
 /**
- * The bottom-edge controls a block carries — Recordatorio/Frecuencia/Mover
- * a…/Etiquetas, then a `MoreVertical` menu holding Eliminar. Shared between
- * `BlockEditor`'s open editor and `NoteCard`'s on-hover row so the two never
- * drift apart: a control added to one is a control added to both.
+ * The bottom-edge controls a block carries — Planificación/Etiquetas, then a
+ * `MoreVertical` menu holding Eliminar. Shared between `BlockEditor`'s open
+ * editor and `NoteCard`'s on-hover row so the two never drift apart: a
+ * control added to one is a control added to both.
  *
- * `NoteCard` passes `onDelete` and nothing else (no Recordatorio/Frecuencia/
- * Mover a… wiring exists yet — same disabled state as inside the editor).
- * `BlockEditor` additionally renders its own Cerrar button after this,
- * outside this component, since a card that's merely being hovered has
- * nothing to close.
+ * `NoteCard` passes `onDelete` and nothing else (no Etiquetas wiring exists
+ * yet — same disabled state as inside the editor). `BlockEditor`
+ * additionally renders its own Cerrar button after this, outside this
+ * component, since a card that's merely being hovered has nothing to close.
+ *
+ * `Recordatorio`/`Frecuencia`/`Mover a…` (three separate disabled buttons
+ * until 2026-09-12) collapsed into this ONE `Planificación` button opening
+ * `PlanningModal` — Samuel's own framing for the original pedido
+ * (2026-09-15): "El planning/scheduling modal... Un mismo modal para
+ * definir fecha específica/inicio, recurrencia o no" — those three buttons
+ * were never three separate features, they were one feature (`Planning`:
+ * cuándo + si se repite) drawn as three disabled placeholders before the
+ * modal existed. `blockId` null (a block not yet created, `BlockEditor`'s
+ * own "capture a new note" mode) keeps this button disabled — there's
+ * nothing real to plan yet.
  */
 export function BlockToolbar({
-  isHabit,
+  blockId,
   onDelete,
   canDelete = true,
 }: {
-  isHabit?: boolean
+  blockId: string | null
   onDelete: () => void
   canDelete?: boolean
 }) {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false)
+  const [isPlanningOpen, setIsPlanningOpen] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
 
   React.useEffect(() => {
@@ -39,13 +51,16 @@ export function BlockToolbar({
 
   return (
     <div className="flex flex-1 items-center gap-3">
-      <ToolbarButton title="Recordatorio" icon={Clock} disabled />
-      <ToolbarButton title="Frecuencia" icon={Repeat} disabled active={isHabit} />
-      {/* Disabled — replaces NoteCard's old "A la agenda" (schedule-today),
-          dropped when NoteCard's bottom row moved onto this shared
-          toolbar. Not yet wired: see nau#152. */}
-      <ToolbarButton title="Mover a…" icon={Calendar} disabled />
+      <ToolbarButton
+        title="Planificación"
+        icon={CalendarClock}
+        disabled={!blockId}
+        onClick={() => setIsPlanningOpen(true)}
+      />
       <ToolbarButton title="Etiquetas" icon={Tag} disabled />
+      {isPlanningOpen && blockId && (
+        <PlanningModal blockId={blockId} onClose={() => setIsPlanningOpen(false)} />
+      )}
 
       <div ref={menuRef} className="relative ml-auto">
         <button
