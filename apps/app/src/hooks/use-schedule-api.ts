@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
 import type { ScaleId, SystemId } from '@nau/time'
 
@@ -16,6 +16,31 @@ export interface UpsertPlanningInput {
   recurrenceTimezone?: string | null
   recurrenceMode?: RecurrenceMode
   recurrenceUntil?: string | null
+}
+
+/**
+ * The `Planning` row itself, as Prisma stores it (`apps/api/prisma/schema.prisma`)
+ * — the raw shape `GET /time/planning/:blockId` returns. Deliberately NOT
+ * the same type as `UpsertPlanningInput`: this one carries `id`/`from`/`to`/
+ * `createdAt`/`updatedAt` (server-derived, never sent back), and dates come
+ * back as ISO strings over the wire, same as every other API response in
+ * this app — `UpsertPlanningInput`'s `anchor` field is also already a
+ * string for the same reason.
+ */
+export interface Planning {
+  id: string
+  blockId: string
+  system: string
+  scale: string
+  anchor: string
+  from: string
+  to: string
+  recurrence: string | null
+  recurrenceTimezone: string | null
+  recurrenceMode: RecurrenceMode
+  recurrenceUntil: string | null
+  createdAt: string
+  updatedAt: string
 }
 
 /**
@@ -76,3 +101,24 @@ export const useRemovePlanningByBlockId = () => {
     },
   })
 }
+
+/**
+ * Reads a block's own `Planning`, if it has one — `GET /time/planning/:blockId`.
+ * Built for the Planning/Scheduling modal (`tmp/flows/planning-scheduling-modal.md`):
+ * opening the modal on an ALREADY-planned block needs to pre-fill the real
+ * scale/anchor/recurrence it already has, not reset to blank defaults — a
+ * modal that silently discarded an existing recurrence the moment it opened
+ * would be a real data-loss bug, not a cosmetic one.
+ *
+ * `findOne` (`planning.service.ts`) returns `null`, never a 404, when the
+ * block has no `Planning` yet — the common case for a fresh action/note
+ * that's never been scheduled. `enabled` gates the query on `blockId` being
+ * non-empty so the modal can call this hook unconditionally (rules of
+ * hooks) even before it knows which block it's open for.
+ */
+export const useGetPlanning = (blockId: string | null) =>
+  useQuery<Planning | null>({
+    queryKey: ['time', 'planning', blockId],
+    queryFn: () => apiClient.get(`/time/planning/${blockId}`),
+    enabled: Boolean(blockId),
+  })
