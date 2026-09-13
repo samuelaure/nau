@@ -93,6 +93,13 @@ function buildWorkspaceKeyboard(workspaces: Workspace[], selected: string[], int
 // (distribute only — see `handleText`). Both share the intent form, the
 // workspace/brand resolution and the dispatch functions below; only the
 // pre-form step differs.
+function isTelegramFileTooBigError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const msg = (err as any).message ?? ''
+  const desc = (err as any).response?.description ?? ''
+  return msg.includes('file is too big') || desc.includes('file is too big')
+}
+
 class VoicenoteSkillImpl implements ZazuSkill {
   id = 'voicenote-capture'
   name = 'Voicenote Capture'
@@ -102,7 +109,7 @@ class VoicenoteSkillImpl implements ZazuSkill {
     const user = ctx.dbUser
     if (user?.onboardingState !== 'COMPLETED' || !user?.nauUserId) return false
 
-    if (ctx.message && 'voice' in ctx.message) return true
+    if (ctx.message && ('voice' in ctx.message || 'audio' in ctx.message)) return true
 
     // Plain text: only claims it if nothing more specific already will.
     // YouTube links go to YouTubeDigestSkill when the user has that feature
@@ -118,7 +125,7 @@ class VoicenoteSkillImpl implements ZazuSkill {
   }
 
   async handle(ctx: ZazuContext): Promise<void> {
-    const isVoice = !!(ctx.message && 'voice' in ctx.message)
+    const isVoice = !!(ctx.message && ('voice' in ctx.message || 'audio' in ctx.message))
     if (isVoice) {
       await this.handleVoice(ctx)
     } else {
@@ -193,12 +200,27 @@ class VoicenoteSkillImpl implements ZazuSkill {
 
   async handleVoice(ctx: ZazuContext): Promise<void> {
     const user = ctx.dbUser
-    const voice = (ctx.message as any).voice
+    const voice = (ctx.message as any).voice ?? (ctx.message as any).audio
 
     await this.resetSession(ctx)
     ctx.session.pendingVoicenoteOrigin = 'voice'
 
     const { chatId, msgId } = await this.startIntentForm(ctx)
+
+    const MAX_TELEGRAM_BOT_FILE_SIZE = 20 * 1024 * 1024 // 20 MB
+
+    if (voice?.file_size && voice.file_size > MAX_TELEGRAM_BOT_FILE_SIZE) {
+      const sizeMB = (voice.file_size / (1024 * 1024)).toFixed(1)
+      const durationMin = voice.duration ? Math.round(voice.duration / 60) : undefined
+      const durationText = durationMin ? ` (~${durationMin} min)` : ''
+      const errorMsg = `⚠️ *Nota de voz demasiado grande*\n\nTelegram limita la descarga de archivos a los bots a *20 MB*${durationText}, y este archivo pesa *${sizeMB} MB*.\n\nPor favor, envíalo en fragmentos más cortos (menos de 10-15 min) o utiliza la app *naŭ mobile*.`
+
+      ctx.session.voicenoteProcessError = errorMsg
+      await ctx.telegram
+        .editMessageText(chatId, msgId, undefined, errorMsg, { parse_mode: 'Markdown' })
+        .catch(() => {})
+      return
+    }
 
     ctx.session.voicenoteProcessPromise = (async () => {
       try {
@@ -211,7 +233,12 @@ class VoicenoteSkillImpl implements ZazuSkill {
             const audioResp = await axios.get(telegramFileUrl, { responseType: 'arraybuffer', timeout: 60_000 })
             return { audioBuffer: Buffer.from(audioResp.data) }
           },
-          { retries: 3, baseDelayMs: 2000, label: 'getFile+download' },
+          {
+            retries: 3,
+            baseDelayMs: 2000,
+            label: 'getFile+download',
+            shouldRetry: (err) => !isTelegramFileTooBigError(err),
+          },
         )
 
         // Private bucket, and the key is what gets stored — not a URL. A URL
@@ -281,14 +308,18 @@ Return only valid JSON: { "cleanTranscription": "...", "summary": "..." }`,
         ctx.session.pendingVoicenoteSummary = summary
       } catch (err) {
         logger.error({ err }, '[VoicenoteSkill] Error processing voicenote in background')
-        ctx.session.voicenoteProcessError = true
-        await ctx.telegram.editMessageText(
-          chatId,
-          msgId,
-          undefined,
-          '❌ Error al procesar la nota de voz. Intenta de nuevo.',
-          { parse_mode: 'Markdown' }
-        ).catch(() => {})
+        const fileTooBig = isTelegramFileTooBigError(err)
+        const sizeMB = voice?.file_size ? ` (${(voice.file_size / (1024 * 1024)).toFixed(1)} MB)` : ''
+        const durationMin = voice?.duration ? Math.round(voice.duration / 60) : undefined
+        const durationText = durationMin ? ` (~${durationMin} min)` : ''
+        const errorMsg = fileTooBig
+          ? `⚠️ *Nota de voz demasiado grande*\n\nTelegram limita la descarga de archivos a los bots a *20 MB*${durationText}${sizeMB}.\n\nPor favor, envíalo en fragmentos más cortos (menos de 10-15 min) o utiliza la app *naŭ mobile*.`
+          : '❌ Error al procesar la nota de voz. Intenta de nuevo.'
+
+        ctx.session.voicenoteProcessError = errorMsg
+        await ctx.telegram
+          .editMessageText(chatId, msgId, undefined, errorMsg, { parse_mode: 'Markdown' })
+          .catch(() => {})
       }
     })()
   }

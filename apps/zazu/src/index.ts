@@ -369,14 +369,18 @@ function clearVoicenoteSession(ctx: ZazuContext) {
 
 async function awaitVoicenoteProcessingAndHandleError(ctx: ZazuContext): Promise<boolean> {
   if (ctx.session?.voicenoteProcessPromise && !ctx.session?.pendingVoicenoteId) {
-    await ctx.editMessageText('⏳ Procesando nota de voz...');
-    await ctx.session.voicenoteProcessPromise;
+    await ctx.editMessageText('⏳ Procesando nota de voz...')
+    await ctx.session.voicenoteProcessPromise
   }
   if (ctx.session?.voicenoteProcessError) {
-    await ctx.editMessageText('❌ Error procesando la nota. Intenta de nuevo.');
-    return true; // indicates error
+    const errorMsg =
+      typeof ctx.session.voicenoteProcessError === 'string'
+        ? ctx.session.voicenoteProcessError
+        : '❌ Error al procesar la nota de voz. Intenta de nuevo.'
+    await ctx.editMessageText(errorMsg, { parse_mode: 'Markdown' }).catch(() => {})
+    return true // indicates error
   }
-  return false;
+  return false
 }
 
 async function handleFinalDispatch(ctx: ZazuContext) {
