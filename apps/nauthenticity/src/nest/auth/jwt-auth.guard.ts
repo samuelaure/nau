@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { verifyAccessToken, extractBearerToken, AuthError, COOKIE_ACCESS_TOKEN } from '@nau/auth'
-import type { AccessTokenPayload } from '@nau/types'
+import type { AccessTokenPayload } from '@samuelaure/types'
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {

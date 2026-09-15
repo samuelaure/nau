@@ -14,7 +14,7 @@
     "@nau/auth": "workspace:*",
     "nau-storage": "workspace:*",
     "@nau/llm-client": "workspace:*",
-    "@nau/types": "workspace:*",
+    "@samuelaure/types": "^0.1.0",
     "@types/express": "^5.0.6",
     "@zazu/db": "workspace:*",
     "@zazu/feature-conversational": "workspace:*",

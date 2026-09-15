@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose'
-import type { AccessTokenPayload, ServiceTokenPayload } from '@nau/types'
+import type { AccessTokenPayload, ServiceTokenPayload } from '@samuelaure/types'
 
 export class AuthError extends Error {
   constructor(

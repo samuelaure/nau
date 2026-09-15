@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { Block } from '@9nau/types'
+import { Block } from '@samuelaure/types'
 import { RefObject } from 'react'
 import type { Granularity } from '@/actions/periods'
 

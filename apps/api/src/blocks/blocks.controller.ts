@@ -15,7 +15,7 @@ import { UpdateBlockDto } from './dto/update-block.dto';
 import { FindBlocksQueryDto } from './dto/find-blocks-query.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@nau/types';
+import type { AccessTokenPayload } from '@samuelaure/types';
 
 @Controller('blocks')
 @UseGuards(JwtAuthGuard)

@@ -14,7 +14,7 @@ import {
 import type {
   AccessTokenPayload,
   CreateBlockDto as InternalCreateBlockDto,
-} from '@nau/types';
+} from '@samuelaure/types';
 
 @Injectable()
 export class BlocksService {

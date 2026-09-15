@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { EventsController } from './events.controller';
 import { EventsService } from './events.service';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
-import type { AccessTokenPayload } from '@nau/types';
+import type { AccessTokenPayload } from '@samuelaure/types';
 
 describe('EventsController', () => {
   let controller: EventsController;

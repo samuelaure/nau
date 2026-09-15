@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react'
 import { useGetBlocks } from '@/hooks/use-blocks-api'
-import { Block } from '@9nau/types'
+import { Block } from '@samuelaure/types'
 import { Search as SearchIcon, Filter, X } from 'lucide-react'
 import { Button } from '@9nau/ui/components/button'
 import { cn } from '@9nau/ui/lib/utils'

@@ -1,5 +1,5 @@
 import { IsNotEmpty, IsString, IsObject, IsOptional } from 'class-validator';
-import { CreateBlockDto as ICreateBlockDto } from '@nau/types';
+import { CreateBlockDto as ICreateBlockDto } from '@samuelaure/types';
 
 export class CreateBlockDto implements ICreateBlockDto {
   @IsString()

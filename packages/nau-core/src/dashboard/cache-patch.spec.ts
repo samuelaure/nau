@@ -1,4 +1,4 @@
-import { Block } from '@nau/types'
+import { Block } from '@samuelaure/types'
 import {
   insertOptimistic,
   replaceOptimistic,

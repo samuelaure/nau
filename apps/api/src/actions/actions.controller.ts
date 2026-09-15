@@ -14,7 +14,7 @@ import { IsString, IsOptional, IsNumber, IsIn } from 'class-validator';
 import { ActionsService } from './actions.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@nau/types';
+import type { AccessTokenPayload } from '@samuelaure/types';
 
 export class CreateActionItemBody {
   @IsString()

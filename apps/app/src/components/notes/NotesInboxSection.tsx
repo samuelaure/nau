@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Block } from '@9nau/types'
+import { Block } from '@samuelaure/types'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@9nau/ui/lib/utils'
 import { NoteGrid } from './NoteGrid'

@@ -4,7 +4,7 @@ import { UpsertPromptDto, PromptFilterDto } from './prompts.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ServiceAuthGuard } from '../common/guards/service-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@nau/types';
+import type { AccessTokenPayload } from '@samuelaure/types';
 
 @Controller('prompts')
 export class PromptsController {

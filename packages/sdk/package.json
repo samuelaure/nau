@@ -19,11 +19,11 @@
   },
   "dependencies": {
     "@nau/auth": "workspace:*",
-    "@nau/types": "workspace:*"
+    "@samuelaure/types": "^0.1.0"
   },
   "devDependencies": {
     "@nau/auth": "workspace:*",
-    "@nau/types": "workspace:*",
+    "@samuelaure/types": "^0.1.0",
     "typescript": "^5.8.3",
     "@types/node": "^24.1.0"
   },

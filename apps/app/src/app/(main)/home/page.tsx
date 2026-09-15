@@ -3,7 +3,7 @@
 import { useCallback, useMemo } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { useGetNotes, type Note } from '@/references/use-notes'
-import { Block } from '@9nau/types'
+import { Block } from '@samuelaure/types'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { useTrayContents, ROOT_TRAY_ID } from '@/gtd/use-gtd'
 import { useNextActions } from '@/hooks/use-agenda-api'

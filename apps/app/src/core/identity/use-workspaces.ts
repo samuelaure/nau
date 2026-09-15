@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/core/http/client'
-import type { Workspace, WorkspaceMember, WorkspaceRole } from '@9nau/types'
+import type { Workspace, WorkspaceMember, WorkspaceRole } from '@samuelaure/types'
 
 /**
  * Workspaces and who belongs to them.

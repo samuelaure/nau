@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
 import { getClientForFeature, type LLMFeature } from '@nau/llm-client';
 import { z } from 'zod';
-import type { GenerateSynthesisDto } from '@nau/types';
+import type { GenerateSynthesisDto } from '@samuelaure/types';
 import {
   buildConvertedEntry,
   buildNewEntry,

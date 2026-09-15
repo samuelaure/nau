@@ -3,7 +3,7 @@ import { IsString, IsOptional, IsNotEmpty, IsBoolean, IsArray } from 'class-vali
 import { AgendaService } from './agenda.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@nau/types';
+import type { AccessTokenPayload } from '@samuelaure/types';
 
 /**
  * The Gregorian scales an agenda can be drawn at.

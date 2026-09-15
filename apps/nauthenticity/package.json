@@ -30,7 +30,7 @@
     "@nau/llm-client": "workspace:*",
     "@nau/logger": "workspace:*",
     "@nau/sdk": "workspace:*",
-    "@nau/types": "workspace:*",
+    "@samuelaure/types": "^0.1.0",
     "@nestjs/bullmq": "^11.0.4",
     "@nestjs/common": "^10.0.0",
     "@nestjs/config": "^3.2.2",

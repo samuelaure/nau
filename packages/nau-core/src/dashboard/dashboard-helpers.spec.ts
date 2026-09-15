@@ -9,7 +9,7 @@ import {
   isDateToday,
   HierarchicalBlock,
 } from './dashboard-helpers'
-import { Block } from '@9nau/types'
+import { Block } from '@samuelaure/types'
 
 describe('dashboard-helpers', () => {
   beforeAll(() => {

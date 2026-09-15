@@ -15,7 +15,7 @@ import { ReferencesService } from './references.service';
 import { ReviewAggregateService } from './review-aggregate.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@nau/types';
+import type { AccessTokenPayload } from '@samuelaure/types';
 import type { Attachment } from '@nau/references';
 
 /**

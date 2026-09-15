@@ -1,4 +1,4 @@
-import { Block } from '@9nau/types'
+import { Block } from '@samuelaure/types'
 import { NoteGrid } from '@/components/notes/NoteGrid'
 import { NotesInboxSection } from '@/components/notes/NotesInboxSection'
 import { formatDisplayDate } from '@9nau/core'

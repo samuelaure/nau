@@ -7,7 +7,7 @@ import { useCapture, ROOT_TRAY_ID } from '@/gtd/use-gtd'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'
 import { BlockBottomBar } from './BlockBottomBar'
-import type { Block, UpdateBlockDto } from '@9nau/types'
+import type { Block, UpdateBlockDto } from '@samuelaure/types'
 
 /**
  * The one editor for opening, creating, or capturing a block — the merge of

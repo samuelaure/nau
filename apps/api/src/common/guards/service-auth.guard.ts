@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { extractBearerToken, verifyServiceToken, AuthError } from '@nau/auth';
-import type { ServiceTokenPayload } from '@nau/types';
+import type { ServiceTokenPayload } from '@samuelaure/types';
 
 @Injectable()
 export class ServiceAuthGuard implements CanActivate {

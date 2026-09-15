@@ -13,7 +13,7 @@ import {
   useDeleteProject,
 } from '@/hooks/use-workspaces-api'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import type { Project } from '@9nau/types'
+import type { Project } from '@samuelaure/types'
 
 export function ProjectsView() {
   const activeWorkspaceId = useActiveWorkspaceId()

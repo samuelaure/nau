@@ -11,7 +11,7 @@ import { useBlockDrag, type RegisteredPeriod } from './block-drag-context'
 import { useBlockPeriodStore } from '@/components/blocks/block-period-store'
 import type { BlockListItem } from './block-list-item'
 import type { BlockAdapter } from './block-adapter'
-import type { Block } from '@9nau/types'
+import type { Block } from '@samuelaure/types'
 
 /**
  * A child whose parent is not owed today (not in this period's own item
