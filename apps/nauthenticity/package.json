@@ -27,7 +27,7 @@
     "@mozilla/readability": "^0.6.0",
     "@nau/auth": "workspace:*",
     "@nau/config": "workspace:*",
-    "@nau/llm-client": "workspace:*",
+    "@samuelaure/llm-client": "^0.1.0",
     "@nau/logger": "workspace:*",
     "@nau/sdk": "workspace:*",
     "@samuelaure/types": "^0.1.0",

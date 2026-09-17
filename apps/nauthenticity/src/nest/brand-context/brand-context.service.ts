@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../prisma/prisma.service'
-import { getClientForFeature, reportUsage } from '@nau/llm-client'
+import { getClientForFeature, reportUsage } from '@samuelaure/llm-client'
 import { estimateCostUsd } from '@nau/config'
 import { z } from 'zod'
 import axios from 'axios'

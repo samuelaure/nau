@@ -1,5 +1,5 @@
 import fs from 'fs'
-import { getFeatureFallbackChain } from '@nau/llm-client'
+import { getFeatureFallbackChain } from '@samuelaure/llm-client'
 import { logger } from '../utils/logger'
 
 export interface TranscriptionResult {

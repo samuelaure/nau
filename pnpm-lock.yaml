@@ -84,13 +84,13 @@ importers:
         version: 7.4.4
       eslint:
         specifier: ^9.0.0
-        version: 9.39.4(jiti@2.6.1)
+        version: 9.39.4(jiti@1.21.7)
       eslint-config-next:
         specifier: 15.4.4
-        version: 15.4.4(eslint@9.39.4(jiti@2.6.1))(typescript@5.9.3)
+        version: 15.4.4(eslint@9.39.4(jiti@1.21.7))(typescript@5.9.3)
       eslint-config-prettier:
         specifier: ^9.1.0
-        version: 9.1.2(eslint@9.39.4(jiti@2.6.1))
+        version: 9.1.2(eslint@9.39.4(jiti@1.21.7))
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1
@@ -124,9 +124,6 @@ importers:
       '@nau/journal':
         specifier: workspace:*
         version: link:../../packages/journal
-      '@nau/llm-client':
-        specifier: workspace:*
-        version: link:../../packages/llm-client
       '@nau/references':
         specifier: workspace:*
         version: link:../../packages/references
@@ -168,7 +165,10 @@ importers:
         version: 7.8.0
       '@prisma/client':
         specifier: ^7.8.0
-        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2))(typescript@5.7.2)
+        version: 7.8.0(prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2))(typescript@5.7.2)
+      '@samuelaure/llm-client':
+        specifier: ^0.1.0
+        version: 0.1.0(ws@8.20.0)
       '@samuelaure/types':
         specifier: ^0.1.0
         version: 0.1.0
@@ -271,7 +271,7 @@ importers:
         version: 3.0.7(jest@29.7.0(@types/node@25.6.0)(ts-node@10.9.2(@types/node@25.6.0)(typescript@5.7.2)))(typescript@5.7.2)
       prisma:
         specifier: ^7.8.0
-        version: 7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2)
+        version: 7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2)
       source-map-support:
         specifier: ^0.5.21
         version: 0.5.21
@@ -374,13 +374,13 @@ importers:
         version: 7.4.4
       eslint:
         specifier: ^9.0.0
-        version: 9.39.4(jiti@1.21.7)
+        version: 9.39.4(jiti@2.6.1)
       eslint-config-next:
         specifier: 15.4.4
-        version: 15.4.4(eslint@9.39.4(jiti@1.21.7))(typescript@5.9.3)
+        version: 15.4.4(eslint@9.39.4(jiti@2.6.1))(typescript@5.9.3)
       eslint-config-prettier:
         specifier: ^9.1.0
-        version: 9.1.2(eslint@9.39.4(jiti@1.21.7))
+        version: 9.1.2(eslint@9.39.4(jiti@2.6.1))
       jest:
         specifier: ^29.7.0
         version: 29.7.0(@types/node@25.6.0)(ts-node@10.9.2(@types/node@25.6.0)(typescript@5.9.3))
@@ -414,9 +414,6 @@ importers:
       '@nau/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@nau/llm-client':
-        specifier: workspace:*
-        version: link:../../packages/llm-client
       '@nau/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -453,6 +450,9 @@ importers:
       '@remotion/renderer':
         specifier: ^4.0.419
         version: 4.0.451(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      '@samuelaure/llm-client':
+        specifier: ^0.1.0
+        version: 0.1.0(ws@8.20.0)
       '@samuelaure/types':
         specifier: ^0.1.0
         version: 0.1.0
@@ -655,9 +655,6 @@ importers:
       '@nau/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@nau/llm-client':
-        specifier: workspace:*
-        version: link:../../packages/llm-client
       '@nau/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -693,10 +690,13 @@ importers:
         version: 7.8.0
       '@prisma/client':
         specifier: ^7.8.0
-        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3))(typescript@5.9.3)
+        version: 7.8.0(prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3))(typescript@5.9.3)
       '@prisma/client-runtime-utils':
         specifier: 7.8.0
         version: 7.8.0
+      '@samuelaure/llm-client':
+        specifier: ^0.1.0
+        version: 0.1.0(ws@8.20.0)
       '@samuelaure/types':
         specifier: ^0.1.0
         version: 0.1.0
@@ -925,9 +925,9 @@ importers:
       '@nau/auth':
         specifier: workspace:*
         version: link:../../packages/auth
-      '@nau/llm-client':
-        specifier: workspace:*
-        version: link:../../packages/llm-client
+      '@samuelaure/llm-client':
+        specifier: ^0.1.0
+        version: 0.1.0(ws@8.20.0)
       '@samuelaure/types':
         specifier: ^0.1.0
         version: 0.1.0
@@ -1146,25 +1146,6 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
-  packages/llm-client:
-    dependencies:
-      groq-sdk:
-        specifier: ^0.37.0
-        version: 0.37.0
-      openai:
-        specifier: ^4.77.0
-        version: 4.104.0(ws@8.20.0)(zod@4.3.6)
-      zod:
-        specifier: ^4.3.6
-        version: 4.3.6
-    devDependencies:
-      '@types/node':
-        specifier: ^24.1.0
-        version: 24.12.2
-      typescript:
-        specifier: ^5.8.3
-        version: 5.9.3
-
   packages/logger:
     dependencies:
       pino:
@@ -1335,7 +1316,7 @@ importers:
         version: 7.8.0
       '@prisma/client':
         specifier: ^7.8.0
-        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3))(typescript@5.9.3)
+        version: 7.8.0(prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3))(typescript@5.9.3)
       '@prisma/client-runtime-utils':
         specifier: 7.8.0
         version: 7.8.0
@@ -3966,6 +3947,9 @@ packages:
 
   '@rushstack/eslint-patch@1.16.1':
     resolution: {integrity: sha512-TvZbIpeKqGQQ7X0zSCvPH9riMSFQFSggnfBjFZ1mEoILW+UuXCKwOoPcgjMwiUtRqFZ8jWhPJc4um14vC6I4ag==}
+
+  '@samuelaure/llm-client@0.1.0':
+    resolution: {integrity: sha512-IeuHbaEonv29kigxI1duPqcMRTGrdCLlPisqh5SsqDMUIabktzASB332TvVEuhqDDAzSTbcuNTaH9jWtU6qB5Q==, tarball: https://npm.pkg.github.com/download/@samuelaure/llm-client/0.1.0/4dc8deff3af00888fe8d3fe70a3e8ed0dc6f35fd}
 
   '@samuelaure/types@0.1.0':
     resolution: {integrity: sha512-zkYZ5yhSyTQJmwvtNXUkUOYKKhIWb7JE/+JPc21WfqHihVQMFRQTTLGYFetFutgHCGx/PS/WbTwZU7Alhg2pSg==, tarball: https://npm.pkg.github.com/download/@samuelaure/types/0.1.0/725b749b5ae49ce09fdb96c68bc256d8aa7bd8ee}
@@ -12605,18 +12589,25 @@ snapshots:
 
   '@prisma/client-runtime-utils@7.8.0': {}
 
-  '@prisma/client@7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2))(typescript@5.7.2)':
-    dependencies:
-      '@prisma/client-runtime-utils': 7.8.0
-    optionalDependencies:
-      prisma: 7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2)
-      typescript: 5.7.2
-
   '@prisma/client@7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3))(typescript@5.9.3)':
     dependencies:
       '@prisma/client-runtime-utils': 7.8.0
     optionalDependencies:
       prisma: 7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3)
+      typescript: 5.9.3
+
+  '@prisma/client@7.8.0(prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2))(typescript@5.7.2)':
+    dependencies:
+      '@prisma/client-runtime-utils': 7.8.0
+    optionalDependencies:
+      prisma: 7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2)
+      typescript: 5.7.2
+
+  '@prisma/client@7.8.0(prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3))(typescript@5.9.3)':
+    dependencies:
+      '@prisma/client-runtime-utils': 7.8.0
+    optionalDependencies:
+      prisma: 7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3)
       typescript: 5.9.3
 
   '@prisma/config@7.8.0(magicast@0.5.2)':
@@ -13383,6 +13374,15 @@ snapshots:
   '@rtsao/scc@1.1.0': {}
 
   '@rushstack/eslint-patch@1.16.1': {}
+
+  '@samuelaure/llm-client@0.1.0(ws@8.20.0)':
+    dependencies:
+      groq-sdk: 0.37.0
+      openai: 4.104.0(ws@8.20.0)(zod@4.3.6)
+      zod: 4.3.6
+    transitivePeerDependencies:
+      - encoding
+      - ws
 
   '@samuelaure/types@0.1.0': {}
 
@@ -19604,23 +19604,6 @@ snapshots:
       ansi-styles: 5.2.0
       react-is: 18.3.1
 
-  prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2):
-    dependencies:
-      '@prisma/config': 7.8.0(magicast@0.5.2)
-      '@prisma/dev': 0.24.3(typescript@5.7.2)
-      '@prisma/engines': 7.8.0
-      '@prisma/studio-core': 0.27.3(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
-      mysql2: 3.15.3
-      postgres: 3.4.7
-    optionalDependencies:
-      typescript: 5.7.2
-    transitivePeerDependencies:
-      - '@types/react'
-      - '@types/react-dom'
-      - magicast
-      - react
-      - react-dom
-
   prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3):
     dependencies:
       '@prisma/config': 7.8.0(magicast@0.5.2)
@@ -19637,6 +19620,41 @@ snapshots:
       - magicast
       - react
       - react-dom
+
+  prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.7.2):
+    dependencies:
+      '@prisma/config': 7.8.0(magicast@0.5.2)
+      '@prisma/dev': 0.24.3(typescript@5.7.2)
+      '@prisma/engines': 7.8.0
+      '@prisma/studio-core': 0.27.3(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      mysql2: 3.15.3
+      postgres: 3.4.7
+    optionalDependencies:
+      typescript: 5.7.2
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
+      - magicast
+      - react
+      - react-dom
+
+  prisma@7.8.0(@types/react@19.2.14)(magicast@0.5.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(typescript@5.9.3):
+    dependencies:
+      '@prisma/config': 7.8.0(magicast@0.5.2)
+      '@prisma/dev': 0.24.3(typescript@5.9.3)
+      '@prisma/engines': 7.8.0
+      '@prisma/studio-core': 0.27.3(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      mysql2: 3.15.3
+      postgres: 3.4.7
+    optionalDependencies:
+      typescript: 5.9.3
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
+      - magicast
+      - react
+      - react-dom
+    optional: true
 
   process-nextick-args@2.0.1: {}
 

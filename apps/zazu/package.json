@@ -13,7 +13,7 @@
   "dependencies": {
     "@nau/auth": "workspace:*",
     "nau-storage": "workspace:*",
-    "@nau/llm-client": "workspace:*",
+    "@samuelaure/llm-client": "^0.1.0",
     "@samuelaure/types": "^0.1.0",
     "@types/express": "^5.0.6",
     "@zazu/db": "workspace:*",

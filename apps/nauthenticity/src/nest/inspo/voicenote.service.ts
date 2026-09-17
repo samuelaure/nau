@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { ConfigService } from '@nestjs/config'
-import { getClientForFeature } from '@nau/llm-client'
+import { getClientForFeature } from '@samuelaure/llm-client'
 import { transcribeAudio } from '../../services/transcription.service'
 import { signServiceToken } from '@nau/auth'
 import axios from 'axios'

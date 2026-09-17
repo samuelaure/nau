@@ -1,5 +1,5 @@
 import type { AIModel } from '@/generated/prisma'
-import { MODEL_REGISTRY, type LLMProvider } from '@nau/llm-client'
+import { MODEL_REGISTRY, type LLMProvider } from '@samuelaure/llm-client'
 
 /**
  * Resolved AI model information — maps a persona's AIModel enum to the

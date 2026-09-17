@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import { getClientForFeature } from '@nau/llm-client'
+import { getClientForFeature } from '@samuelaure/llm-client'
 import { PrismaService } from '../prisma/prisma.service'
 import { GenerateCommentDto, CommentFeedbackDto } from './benchmark.dto'
 

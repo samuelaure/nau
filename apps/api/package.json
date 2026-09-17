@@ -38,7 +38,7 @@
     "@nau/auth": "workspace:*",
     "@nau/gtd": "workspace:*",
     "@nau/journal": "workspace:*",
-    "@nau/llm-client": "workspace:*",
+    "@samuelaure/llm-client": "^0.1.0",
     "@nau/references": "workspace:*",
     "@nau/time": "workspace:*",
     "@samuelaure/types": "^0.1.0",

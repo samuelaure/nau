@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
-import { getClientForFeature, reportUsage } from '@nau/llm-client'
+import { getClientForFeature, reportUsage } from '@samuelaure/llm-client'
 import { ConfigService } from '@nestjs/config'
 import { z } from 'zod'
 

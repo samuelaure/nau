@@ -1,5 +1,5 @@
-import { getClientForFeature, createLLMClient, type LLMFeature } from '@nau/llm-client'
-import type { FeatureClient } from '@nau/llm-client'
+import { getClientForFeature, createLLMClient, type LLMFeature } from '@samuelaure/llm-client'
+import type { FeatureClient } from '@samuelaure/llm-client'
 import { resolveModelId } from '@/modules/composer/model-resolver'
 import { getSetting } from '@/modules/shared/settings'
 

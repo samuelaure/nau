@@ -1,5 +1,5 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
-import { getFeatureFallbackChain, getClientForFeature } from '@nau/llm-client';
+import { getFeatureFallbackChain, getClientForFeature } from '@samuelaure/llm-client';
 import { z } from 'zod';
 import { JournalService } from '../journal/journal.service';
 import { PrivateStorageService } from '../core/storage/private-storage.service';

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common'
 import { PrismaService } from '../prisma/prisma.service'
 import { ConfigService } from '@nestjs/config'
-import { getClientForFeature, reportUsage } from '@nau/llm-client'
+import { getClientForFeature, reportUsage } from '@samuelaure/llm-client'
 import { z } from 'zod'
 
 const IntelligenceOutputSchema = z.object({

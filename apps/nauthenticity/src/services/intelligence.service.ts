@@ -1,4 +1,4 @@
-import { getClientForFeature } from '@nau/llm-client'
+import { getClientForFeature } from '@samuelaure/llm-client'
 import { z } from 'zod'
 import { logger } from '../utils/logger'
 

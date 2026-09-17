@@ -47,7 +47,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@nau/auth": "workspace:*",
-    "@nau/llm-client": "workspace:*",
+    "@samuelaure/llm-client": "^0.1.0",
     "@nau/sdk": "workspace:*",
     "@samuelaure/types": "^0.1.0",
     "@paralleldrive/cuid2": "^3.3.0",
