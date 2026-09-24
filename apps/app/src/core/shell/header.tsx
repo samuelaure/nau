@@ -8,7 +8,11 @@ import { cn } from '@9nau/ui/lib/utils'
 import { useShellStore } from './shell-store'
 import { useUiStore } from '@/lib/state/ui-store'
 
+// See middleware.ts for the full AUTH_PROVIDER rationale. Client component,
+// so this needs the NEXT_PUBLIC_ variant, not the server-only AUTH_PROVIDER.
+const AUTH_PROVIDER = process.env['NEXT_PUBLIC_AUTH_PROVIDER'] ?? 'local'
 const ACCOUNTS_URL = process.env['NEXT_PUBLIC_ACCOUNTS_URL'] ?? 'https://accounts.9nau.com'
+const LOGOUT_URL = AUTH_PROVIDER === 'local' ? '/api/auth/logout' : `${ACCOUNTS_URL}/logout`
 
 /**
  * The top bar. Three groups, each internally clustered, searchbar centered
@@ -164,7 +168,7 @@ function ProfileMenu() {
           </li>
           <li>
             <a
-              href={`${ACCOUNTS_URL}/logout`}
+              href={LOGOUT_URL}
               className="flex w-full items-center gap-3 px-4 py-2 text-sm text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950/40"
             >
               <LogOut className="h-4 w-4" />

@@ -5,6 +5,8 @@ import { ArrowRight, BookOpen, Zap, Calendar } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
+// See middleware.ts for the full AUTH_PROVIDER rationale.
+const AUTH_PROVIDER = process.env['AUTH_PROVIDER'] ?? 'local'
 const ACCOUNTS_URL = process.env['NEXT_PUBLIC_ACCOUNTS_URL'] ?? 'https://accounts.9nau.com'
 const APP_URL = process.env['NEXT_PUBLIC_APP_URL'] ?? 'https://app.9nau.com'
 
@@ -13,7 +15,10 @@ export default async function LandingPage() {
   const session = await getSessionFromCookieStore(cookieStore)
   if (session) redirect('/home')
 
-  const loginUrl = `${ACCOUNTS_URL}/login?redirect_uri=${encodeURIComponent(`${APP_URL}/home`)}`
+  const loginUrl =
+    AUTH_PROVIDER === 'local'
+      ? `/login?redirect_uri=${encodeURIComponent(`${APP_URL}/home`)}`
+      : `${ACCOUNTS_URL}/login?redirect_uri=${encodeURIComponent(`${APP_URL}/home`)}`
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_right,#0f172a,#000)] text-white overflow-hidden">
