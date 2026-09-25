@@ -42,12 +42,11 @@ jobs:
 
             # Create app directories (idempotent, mkdir -p is safe)
             echo "  → Creating directory structure"
-            mkdir -p ~/apps/{api,flownau,app,nauthenticity,zazu,whatsnau}
+            mkdir -p ~/apps/{api,flownau,app,nauthenticity,whatsnau}
             echo "    ✓ ~/apps/api"
             echo "    ✓ ~/apps/flownau"
             echo "    ✓ ~/apps/app"
             echo "    ✓ ~/apps/nauthenticity"
-            echo "    ✓ ~/apps/zazu"
             echo "    ✓ ~/apps/whatsnau"
             # nau-sso and nau-hub (what used to be apps/accounts) are now
             # separate repos with their own deploy — not this script's job.
