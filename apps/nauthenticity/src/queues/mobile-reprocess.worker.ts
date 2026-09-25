@@ -10,7 +10,7 @@ import { logger } from '../utils/logger';
 import { logContextStorage } from '../utils/context';
 import { scrapeMobileCapture } from '../services/apify.service';
 import { optimizeVideoForArchive, optimizeImage, probeDimensions } from '../utils/media';
-import { createStorage, nauthenticity } from 'nau-storage';
+import { createStorage, nauthenticity } from '@samuelaure/nau-storage';
 
 const storage =
   config.env.R2_ENDPOINT &&

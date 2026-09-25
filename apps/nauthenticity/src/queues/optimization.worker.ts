@@ -6,7 +6,7 @@ import { wlog } from '../utils/worker-logger';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
-import { createStorage, nauthenticity } from 'nau-storage';
+import { createStorage, nauthenticity } from '@samuelaure/nau-storage';
 import { optimizeImage, optimizeVideo } from '../utils/media';
 import { computeQueue } from './compute.queue';
 import { logContextStorage } from '../utils/context';

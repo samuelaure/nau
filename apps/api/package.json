@@ -66,7 +66,7 @@
     "form-data": "^4.0.5",
     "helmet": "^8.1.0",
     "ioredis": "^5.10.1",
-    "nau-storage": "workspace:*",
+    "@samuelaure/nau-storage": "^0.2.0",
     "openai": "^6.34.0",
     "pg": "^8.20.0",
     "reflect-metadata": "^0.2.0",

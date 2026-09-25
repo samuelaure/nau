@@ -1,6 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NauStorage, createStorage } from 'nau-storage';
+import { NauStorage, createStorage } from '@samuelaure/nau-storage';
 
 /**
  * Storage for personal content — voice notes, user captures.

@@ -1,5 +1,5 @@
 import { storage } from '@/modules/shared/r2'
-import { flownau, extFromMime } from 'nau-storage'
+import { flownau, extFromMime } from '@samuelaure/nau-storage'
 import axios from 'axios'
 
 export async function downloadAndUploadProfileImage(

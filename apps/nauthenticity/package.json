@@ -54,7 +54,7 @@
     "ioredis": "^5.9.2",
     "jsdom": "^29.1.1",
     "jsonwebtoken": "^9.0.2",
-    "nau-storage": "workspace:*",
+    "@samuelaure/nau-storage": "^0.2.0",
     "openai": "^6.16.0",
     "pg": "^8.20.0",
     "pino": "^9.6.0",

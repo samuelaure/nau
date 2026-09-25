@@ -10,7 +10,7 @@ import { createWriteStream } from 'fs';
 import { logContextStorage } from '../utils/context';
 import { computeQueue } from './compute.queue';
 import { optimizationQueue } from './optimization.queue';
-import { createStorage, nauthenticity } from 'nau-storage';
+import { createStorage, nauthenticity } from '@samuelaure/nau-storage';
 import { optimizeImage } from '../utils/media';
 import { pushProfileMetadataToFlownau } from '../modules/sync/flownau-client';
 

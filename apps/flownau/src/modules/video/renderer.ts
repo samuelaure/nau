@@ -2,7 +2,7 @@ import { bundle } from '@remotion/bundler'
 import { renderMedia, getCompositions } from '@remotion/renderer'
 import path from 'path'
 import { storage } from '@/modules/shared/r2'
-import { flownau } from 'nau-storage'
+import { flownau } from '@samuelaure/nau-storage'
 import fs from 'fs'
 import { logger } from '@/lib/logger'
 

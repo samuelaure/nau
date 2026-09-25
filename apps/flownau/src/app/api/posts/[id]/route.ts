@@ -4,7 +4,7 @@ import { checkBrandAccessForRoute } from '@/lib/auth'
 import { logError } from '@/modules/shared/logger'
 import { triggerRenderForPost } from '@/modules/renderer/render-queue'
 import { storage, keyFromCdnUrl } from '@/modules/shared/r2'
-import { flownau } from 'nau-storage'
+import { flownau } from '@samuelaure/nau-storage'
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {

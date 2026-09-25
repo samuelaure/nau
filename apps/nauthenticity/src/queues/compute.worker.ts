@@ -22,7 +22,7 @@ import { downloadQueue } from './download.queue';
 import { getProfilesInfo } from '../services/apify.service';
 import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
 import { Readable } from 'stream';
-import { createStorage, nauthenticity } from 'nau-storage';
+import { createStorage, nauthenticity } from '@samuelaure/nau-storage';
 
 // ---------------------------------------------------------------------------
 // R2 Client Initialization

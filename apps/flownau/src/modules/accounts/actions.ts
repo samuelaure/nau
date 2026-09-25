@@ -2,7 +2,7 @@
 
 import { prisma } from '@/modules/shared/prisma'
 import { storage } from '@/modules/shared/r2'
-import { flownau, assetTypeFromMime } from 'nau-storage'
+import { flownau, assetTypeFromMime } from '@samuelaure/nau-storage'
 import { revalidatePath } from 'next/cache'
 import { ApifyService } from '@/modules/accounts/apify'
 import { downloadAndUploadProfileImage } from '@/modules/accounts/profile-image-service'

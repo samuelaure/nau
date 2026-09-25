@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/modules/shared/prisma'
 import { storage } from '@/modules/shared/r2'
-import { flownau } from 'nau-storage'
+import { flownau } from '@samuelaure/nau-storage'
 import { createId } from '@paralleldrive/cuid2'
 import { enqueueOptimization } from '@/modules/asset/optimization-queue'
 import { logger } from '@/lib/logger'

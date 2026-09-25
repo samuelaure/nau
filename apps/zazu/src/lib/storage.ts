@@ -1,4 +1,4 @@
-import { createStorage, NauStorage } from 'nau-storage'
+import { createStorage, NauStorage } from '@samuelaure/nau-storage'
 
 let _storage: NauStorage | null = null
 

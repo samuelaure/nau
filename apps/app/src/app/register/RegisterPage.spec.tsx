@@ -18,9 +18,10 @@ describe('RegisterPage', () => {
     // forEach+delete on the same URLSearchParams while iterating skips
     // entries (classic mutate-during-iterate bug) — rebuild it empty instead.
     Array.from(searchParamsMock.keys()).forEach((key) => searchParamsMock.delete(key))
-    // @ts-expect-error - deliberately replacing a read-only-ish jsdom property for the test
-    delete window.location
-    window.location = { href: '' } as Location
+    // jsdom throws "Not implemented: navigation" on a real assignment — see
+    // LoginForm.spec.tsx for the full rationale. Same unknown-cast here.
+    delete (window as unknown as { location?: unknown }).location
+    ;(window as unknown as { location: Location }).location = { href: '' } as unknown as Location
   })
 
   it('without an invite token, shows the invite-required gate instead of the form', () => {

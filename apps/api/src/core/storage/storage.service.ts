@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NauStorage, createStorage } from 'nau-storage';
+import { NauStorage, createStorage } from '@samuelaure/nau-storage';
 
 @Injectable()
 export class StorageService implements OnModuleInit {

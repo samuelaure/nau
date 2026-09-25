@@ -11,7 +11,7 @@ import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../auth/current-user.decorator';
 import type { AccessTokenPayload } from '@samuelaure/types';
 import { StorageService } from './storage.service';
-import { nau, extFromMime } from 'nau-storage';
+import { nau, extFromMime } from '@samuelaure/nau-storage';
 import { randomUUID } from 'crypto';
 
 interface UploadRequestDto {

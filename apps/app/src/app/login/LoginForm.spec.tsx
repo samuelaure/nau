@@ -20,10 +20,12 @@ describe('LoginForm', () => {
     Array.from(searchParamsMock.keys()).forEach((key) => searchParamsMock.delete(key))
     // jsdom throws "Not implemented: navigation" on a real assignment —
     // the component sets window.location.href directly on success, so the
-    // whole property needs replacing, not just spied on.
-    // @ts-expect-error - deliberately replacing a read-only-ish jsdom property for the test
-    delete window.location
-    window.location = { href: '' } as Location
+    // whole property needs replacing, not just spied on. Cast through
+    // `unknown` on both sides: `window.location`'s real lib.dom type isn't
+    // assignable from a plain object, by design — this is deliberately
+    // bypassing that for the test, not working around a real type error.
+    delete (window as unknown as { location?: unknown }).location
+    ;(window as unknown as { location: Location }).location = { href: '' } as unknown as Location
   })
 
   it('submits email/password and redirects to the default (/home) on success', async () => {

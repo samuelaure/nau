@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/modules/shared/prisma'
 import { getAuthUser } from '@/lib/auth'
 import { storage, keyFromCdnUrl } from '@/modules/shared/r2'
-import { flownau } from 'nau-storage'
+import { flownau } from '@samuelaure/nau-storage'
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {

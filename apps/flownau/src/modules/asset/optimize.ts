@@ -1,6 +1,6 @@
 import { prisma } from '@/modules/shared/prisma'
 import { storage, keyFromCdnUrl } from '@/modules/shared/r2'
-import { flownau } from 'nau-storage'
+import { flownau } from '@samuelaure/nau-storage'
 import {
   compressVideo,
   compressAudio,
