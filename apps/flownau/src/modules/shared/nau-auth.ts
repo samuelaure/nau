@@ -1,4 +1,4 @@
-import { verifyServiceToken, extractBearerToken, AuthError } from '@nau/auth'
+import { verifyServiceToken, extractBearerToken, AuthError } from '@samuelaure/nau-auth'
 import { logger } from '@/modules/shared/logger'
 
 /**

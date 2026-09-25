@@ -2,7 +2,7 @@ import TelegramBanner from '@/modules/shared/components/TelegramBanner'
 import DashboardShell from '@/modules/shared/components/DashboardShell'
 import { bootstrapSystem } from '@/modules/shared/bootstrap'
 import { cookies } from 'next/headers'
-import { COOKIE_ACCESS_TOKEN } from '@nau/auth'
+import { COOKIE_ACCESS_TOKEN } from '@samuelaure/nau-auth'
 
 export const dynamic = 'force-dynamic'
 

@@ -2,7 +2,7 @@ import { Controller, Post, Body, Delete, Param, UseGuards } from '@nestjs/common
 import { GraphService } from './graph.service';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
 import { CurrentUser } from '../../../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 
 @Controller('relations')
 @UseGuards(JwtAuthGuard)

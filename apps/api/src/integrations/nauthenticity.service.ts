@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { signServiceToken } from '@nau/auth';
+import { signServiceToken } from '@samuelaure/nau-auth';
 
 @Injectable()
 export class NauthenticityService {

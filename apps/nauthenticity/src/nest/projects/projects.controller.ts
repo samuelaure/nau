@@ -3,7 +3,7 @@ import { Request } from 'express'
 import { ProjectsService } from './projects.service'
 import { ServiceAuthGuard } from '../auth/service-auth.guard'
 import { AnyAuthGuard } from '../auth/any-auth.guard'
-import { COOKIE_ACCESS_TOKEN, extractBearerToken } from '@nau/auth'
+import { COOKIE_ACCESS_TOKEN, extractBearerToken } from '@samuelaure/nau-auth'
 
 @Controller()
 export class ProjectsController {

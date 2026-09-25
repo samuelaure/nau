@@ -1,4 +1,4 @@
-import { Block } from '@samuelaure/types'
+import { Block } from '@samuelaure/nau-types'
 
 /**
  * The cache edits an optimistic mutation makes to a list of blocks.

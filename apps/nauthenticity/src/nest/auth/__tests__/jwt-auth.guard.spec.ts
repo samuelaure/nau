@@ -3,15 +3,15 @@
  *
  * Strategy: Build an ExecutionContext mock that returns a fake request object,
  * then assert the guard allows or rejects based on the token present.
- * The @nau/auth helpers (verifyAccessToken, extractBearerToken) are mocked so
+ * The @samuelaure/nau-auth helpers (verifyAccessToken, extractBearerToken) are mocked so
  * this test does not depend on a real JWT secret or real token structure.
  */
 import { UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtAuthGuard } from '../jwt-auth.guard'
-import * as nauAuth from '@nau/auth'
+import * as nauAuth from '@samuelaure/nau-auth'
 
-jest.mock('@nau/auth', () => ({
+jest.mock('@samuelaure/nau-auth', () => ({
   verifyAccessToken: jest.fn(),
   extractBearerToken: jest.fn(),
   AuthError: class AuthError extends Error {},

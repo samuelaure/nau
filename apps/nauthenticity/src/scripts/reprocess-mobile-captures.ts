@@ -22,7 +22,7 @@
  *                 checked the URL by hand.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { signServiceToken } from '@nau/auth';
+import { signServiceToken } from '@samuelaure/nau-auth';
 
 const NAUTHENTICITY_URL = process.env.NAUTHENTICITY_URL ?? 'https://nauthenticity.9nau.com';
 const AUTH_SECRET = process.env.AUTH_SECRET;

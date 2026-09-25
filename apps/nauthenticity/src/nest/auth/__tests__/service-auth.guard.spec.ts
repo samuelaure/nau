@@ -2,15 +2,15 @@
  * ServiceAuthGuard unit tests.
  *
  * ServiceAuthGuard validates inbound service-to-service JWTs (machine tokens).
- * Tests follow the same pattern as jwt-auth.guard.spec.ts — mock the @nau/auth
+ * Tests follow the same pattern as jwt-auth.guard.spec.ts — mock the @samuelaure/nau-auth
  * helpers, never call real crypto.
  */
 import { UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { ServiceAuthGuard } from '../service-auth.guard'
-import * as nauAuth from '@nau/auth'
+import * as nauAuth from '@samuelaure/nau-auth'
 
-jest.mock('@nau/auth', () => ({
+jest.mock('@samuelaure/nau-auth', () => ({
   verifyServiceToken: jest.fn(),
   extractBearerToken: jest.fn(),
   AuthError: class AuthError extends Error {},

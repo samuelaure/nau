@@ -1,4 +1,4 @@
-import { verifyServiceToken, extractBearerToken, signServiceToken, AuthError } from '@nau/auth'
+import { verifyServiceToken, extractBearerToken, signServiceToken, AuthError } from '@samuelaure/nau-auth'
 import type { Request, Response } from 'express'
 
 const secret = () => process.env.AUTH_SECRET ?? ''

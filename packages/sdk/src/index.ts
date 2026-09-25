@@ -46,4 +46,4 @@ export function createNauServiceClient(options: NauServiceClientOptions): NauSer
 }
 
 // Re-export all types from @nau/types for convenience
-export * from '@samuelaure/types'
+export * from '@samuelaure/nau-types'

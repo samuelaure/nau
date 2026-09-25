@@ -4,7 +4,7 @@ import { Card } from '@/modules/shared/components/ui/Card'
 import WorkspaceNameEditor from './WorkspaceNameEditor'
 import TelegramLinkCard from './TelegramLinkCard'
 import { cookies } from 'next/headers'
-import { COOKIE_ACCESS_TOKEN } from '@nau/auth'
+import { COOKIE_ACCESS_TOKEN } from '@samuelaure/nau-auth'
 
 type NauWorkspace = { id: string; name: string; role: string }
 

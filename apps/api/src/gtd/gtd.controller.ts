@@ -12,7 +12,7 @@ import { IsString, IsOptional, IsIn } from 'class-validator';
 import { GtdService } from './gtd.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 import type { OrderIntoActions } from '@nau/actions/relations/gtd';
 import type { OrderIntoJournal } from '@nau/journal/relations/gtd';
 import type { OrderIntoReferences } from '@nau/references/relations/gtd';

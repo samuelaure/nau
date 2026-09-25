@@ -11,10 +11,10 @@
     "test:ci": "vitest --run --coverage"
   },
   "dependencies": {
-    "@nau/auth": "workspace:*",
+    "@samuelaure/nau-auth": "^0.1.0",
     "@samuelaure/nau-storage": "^0.2.0",
-    "@samuelaure/llm-client": "^0.1.0",
-    "@samuelaure/types": "^0.1.0",
+    "@samuelaure/nau-llm-client": "^0.1.0",
+    "@samuelaure/nau-types": "^0.1.0",
     "@types/express": "^5.0.6",
     "@zazu/db": "workspace:*",
     "@zazu/feature-conversational": "workspace:*",

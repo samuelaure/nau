@@ -3,24 +3,24 @@
  *
  * requireServiceAuth is an Express middleware that:
  *   1. Extracts a Bearer token from the Authorization header
- *   2. Verifies it as a service JWT via @nau/auth
+ *   2. Verifies it as a service JWT via @samuelaure/nau-auth
  *   3. Calls next() on success, sends 401 on failure
  *
  * buildServiceHeaders is a helper that signs an outbound service JWT.
  *
- * @nau/auth helpers are mocked — no real crypto runs.
+ * @samuelaure/nau-auth helpers are mocked — no real crypto runs.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Request, Response } from 'express'
 
-vi.mock('@nau/auth', () => ({
+vi.mock('@samuelaure/nau-auth', () => ({
   verifyServiceToken: vi.fn(),
   extractBearerToken: vi.fn(),
   signServiceToken: vi.fn(),
   AuthError: class AuthError extends Error {},
 }))
 
-import * as nauAuth from '@nau/auth'
+import * as nauAuth from '@samuelaure/nau-auth'
 import { requireServiceAuth, buildServiceHeaders } from '../lib/service-auth'
 
 function makeReq(authHeader?: string): Request {

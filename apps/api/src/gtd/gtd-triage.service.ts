@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { getClientForFeature } from '@samuelaure/llm-client';
+import { getClientForFeature } from '@samuelaure/nau-llm-client';
 import { z } from 'zod';
 import { BlocksService } from '../blocks/blocks.service';
 import { NauthenticityService } from '../integrations/nauthenticity.service';

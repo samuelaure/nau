@@ -4,7 +4,7 @@ import { IsString, IsOptional, IsNotEmpty } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JournalReadService } from './journal-read.service';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 
 export class CreateEntryDto {
   @IsString()

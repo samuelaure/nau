@@ -14,7 +14,7 @@ import type {
   UpsertPromptDto,
   PromptFilter,
   WorkspaceRole,
-} from '@samuelaure/types'
+} from '@samuelaure/nau-types'
 import { NauHttpClient } from './http'
 
 // ── Workspaces ─────────────────────────────────────────────────────────────────

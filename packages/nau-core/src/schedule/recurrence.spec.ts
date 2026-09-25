@@ -1,5 +1,5 @@
 import { generateOccurrences } from './recurrence'
-import { Schedule } from '@samuelaure/types'
+import { Schedule } from '@samuelaure/nau-types'
 
 describe('generateOccurrences', () => {
   const today = new Date('2025-08-10T00:00:00.000Z')

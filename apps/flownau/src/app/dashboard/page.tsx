@@ -4,7 +4,7 @@ import { Card } from '@/modules/shared/components/ui/Card'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { cookies } from 'next/headers'
-import { COOKIE_ACCESS_TOKEN } from '@nau/auth'
+import { COOKIE_ACCESS_TOKEN } from '@samuelaure/nau-auth'
 
 export const dynamic = 'force-dynamic'
 

@@ -1,7 +1,7 @@
 import { prisma } from '@/modules/shared/prisma'
 import { acquireLock } from '@/modules/shared/rate-limit'
 import { logger, logError } from '@/modules/shared/logger'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
 const ZAZU_URL = () => process.env.ZAZU_INTERNAL_URL || 'http://zazu:3000'
 const API_URL = () => process.env.NAU_API_URL || 'http://api:3000'

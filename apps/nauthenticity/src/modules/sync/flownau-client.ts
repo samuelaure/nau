@@ -1,4 +1,4 @@
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 import { prisma } from '../shared/prisma'
 import { config } from '../../config'
 import { wlog } from '../../utils/worker-logger'

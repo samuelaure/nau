@@ -12,7 +12,7 @@ vi.mock('@/modules/shared/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   logError: vi.fn(),
 }))
-vi.mock('@nau/auth', () => ({
+vi.mock('@samuelaure/nau-auth', () => ({
   signServiceToken: vi.fn().mockResolvedValue('mock-service-token'),
 }))
 

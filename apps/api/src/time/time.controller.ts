@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { gregorian, type SystemConfig } from '@nau/time';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { WorkspaceTimeService } from './workspace-time.service';

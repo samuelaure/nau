@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaService } from '../../nest/prisma/prisma.service'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 import axios from 'axios'
 
 @Injectable()

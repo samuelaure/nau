@@ -1,6 +1,6 @@
-import { signServiceToken } from '@nau/auth'
-import { reportUsage } from '@samuelaure/llm-client'
-import type { LLMUsage } from '@samuelaure/llm-client'
+import { signServiceToken } from '@samuelaure/nau-auth'
+import { reportUsage } from '@samuelaure/nau-llm-client'
+import type { LLMUsage } from '@samuelaure/nau-llm-client'
 
 const NAU_API_URL = process.env.NAU_API_URL ?? 'https://api.9nau.com'
 const AUTH_SECRET = process.env.AUTH_SECRET ?? ''

@@ -6,7 +6,7 @@ import { FlownauIntegrationService } from '../integrations/flownau.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const mockParseCompletion = jest.fn();
-jest.mock('@samuelaure/llm-client', () => ({
+jest.mock('@samuelaure/nau-llm-client', () => ({
   getClientForFeature: jest.fn(() => ({
     client: { parseCompletion: mockParseCompletion },
     model: 'gpt-4o',

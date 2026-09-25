@@ -1,4 +1,4 @@
-import { Schedule } from '@samuelaure/types'
+import { Schedule } from '@samuelaure/nau-types'
 import { RRule } from 'rrule'
 
 /**

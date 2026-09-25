@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { buildClearCookies } from '@nau/auth'
+import { buildClearCookies } from '@samuelaure/nau-auth'
 
 const COOKIE_DOMAIN = process.env['COOKIE_DOMAIN'] ?? '.9nau.com'
 const IS_SECURE = process.env['NODE_ENV'] === 'production'

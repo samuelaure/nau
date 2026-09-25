@@ -4,7 +4,7 @@ import { CapturesService } from './captures.service';
 import { PrivateStorageService } from '../core/storage/private-storage.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 
 class TextCaptureDto {
   text!: string;

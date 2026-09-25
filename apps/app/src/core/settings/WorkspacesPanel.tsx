@@ -18,7 +18,7 @@ import {
   type WorkspaceWithRole,
   type WorkspaceMember,
 } from '@/core/identity/use-workspaces'
-import { WorkspaceRole } from '@samuelaure/types'
+import { WorkspaceRole } from '@samuelaure/nau-types'
 
 /**
  * Workspaces and their members — identity's own settings tab.

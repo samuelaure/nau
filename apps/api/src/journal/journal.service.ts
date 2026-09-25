@@ -1,8 +1,8 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ScopedPrismaService } from '../core/tenancy/scoped-prisma.service';
-import { getClientForFeature, type LLMFeature } from '@samuelaure/llm-client';
+import { getClientForFeature, type LLMFeature } from '@samuelaure/nau-llm-client';
 import { z } from 'zod';
-import type { GenerateSynthesisDto } from '@samuelaure/types';
+import type { GenerateSynthesisDto } from '@samuelaure/nau-types';
 import {
   buildConvertedEntry,
   buildNewEntry,

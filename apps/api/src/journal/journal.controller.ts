@@ -1,7 +1,7 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { JournalService } from './journal.service';
 import { ServiceAuthGuard } from '../common/guards/service-auth.guard';
-import type { GenerateSynthesisDto } from '@samuelaure/types';
+import type { GenerateSynthesisDto } from '@samuelaure/nau-types';
 import type { SynthesisSourceKind } from '@nau/journal';
 
 export class GenerateSynthesisBody implements GenerateSynthesisDto {

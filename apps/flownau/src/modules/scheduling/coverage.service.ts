@@ -5,7 +5,7 @@ import { runDraftPipeline } from '@/modules/composer/draft-pipeline'
 import { getRecentDraftContext } from '@/modules/composer/recent-context.service'
 import { triggerRenderForPost } from '@/modules/renderer/render-queue'
 import { shuffle } from '@/modules/video/utils/assets'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
 // ─── Template deck: shuffle-drain per format ──────────────────────────────────
 

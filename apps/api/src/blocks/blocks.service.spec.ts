@@ -7,7 +7,7 @@ import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { UpdateBlockDto } from './dto/update-block.dto';
 import { FindBlocksQueryDto } from './dto/find-blocks-query.dto';
-import type { AccessTokenPayload, CreateBlockDto } from '@samuelaure/types';
+import type { AccessTokenPayload, CreateBlockDto } from '@samuelaure/nau-types';
 
 describe('BlocksService', () => {
   let service: BlocksService;

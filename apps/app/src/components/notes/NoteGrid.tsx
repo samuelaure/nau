@@ -1,4 +1,4 @@
-import { Block } from '@samuelaure/types'
+import { Block } from '@samuelaure/nau-types'
 import { NoteCard } from './NoteCard'
 import { useShellStore } from '@/core/shell/shell-store'
 

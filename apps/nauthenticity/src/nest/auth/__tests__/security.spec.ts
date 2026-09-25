@@ -12,21 +12,21 @@
  *   3. Error messages: auth failures must not reveal whether the user exists
  *      (prevent user enumeration)
  *   4. Tampered payload: a JWT with a valid signature but modified sub must be
- *      rejected (tests verifyAccessToken from @nau/auth is actually called, not bypassed)
+ *      rejected (tests verifyAccessToken from @samuelaure/nau-auth is actually called, not bypassed)
  *
- * All crypto is real in these tests — we use the @nau/auth functions directly
+ * All crypto is real in these tests — we use the @samuelaure/nau-auth functions directly
  * with a known test secret to produce valid and invalid tokens.
  */
 import { UnauthorizedException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { JwtAuthGuard } from '../jwt-auth.guard'
 import { ServiceAuthGuard } from '../service-auth.guard'
-import * as nauAuth from '@nau/auth'
+import * as nauAuth from '@samuelaure/nau-auth'
 
-// We mock @nau/auth to control token verification outcomes precisely.
+// We mock @samuelaure/nau-auth to control token verification outcomes precisely.
 // This lets us simulate scenarios like "valid signature but wrong audience"
 // without needing to implement full JWT crypto in test setup.
-jest.mock('@nau/auth', () => ({
+jest.mock('@samuelaure/nau-auth', () => ({
   verifyAccessToken: jest.fn(),
   verifyServiceToken: jest.fn(),
   extractBearerToken: jest.fn(),

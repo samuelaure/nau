@@ -9,7 +9,7 @@ import {
 } from '@/modules/ideation/sources/inspo-source'
 import { prisma } from '@/modules/shared/prisma'
 import { validateServiceToken, unauthorizedResponse } from '@/modules/shared/nau-auth'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
 async function nauApiHeaders(): Promise<Record<string, string>> {
   const secret = process.env.AUTH_SECRET!

@@ -1,5 +1,5 @@
 import { createParamDecorator, ExecutionContext, UnauthorizedException } from '@nestjs/common'
-import type { AccessTokenPayload } from '@samuelaure/types'
+import type { AccessTokenPayload } from '@samuelaure/nau-types'
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): AccessTokenPayload => {

@@ -7,7 +7,7 @@ jest.mock('@prisma/client', () => ({
 }));
 
 const mockParseCompletion = jest.fn();
-jest.mock('@samuelaure/llm-client', () => ({
+jest.mock('@samuelaure/nau-llm-client', () => ({
   getClientForFeature: jest.fn(() => ({
     client: { parseCompletion: mockParseCompletion },
     model: 'gpt-4o',

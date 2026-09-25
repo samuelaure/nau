@@ -1,5 +1,5 @@
 import { IsObject, IsOptional, IsString } from 'class-validator';
-import { UpdateBlockDto as IUpdateBlockDto } from '@samuelaure/types';
+import { UpdateBlockDto as IUpdateBlockDto } from '@samuelaure/nau-types';
 
 /**
  * Data Transfer Object for updating an existing Block.

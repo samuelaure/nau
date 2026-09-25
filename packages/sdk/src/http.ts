@@ -1,5 +1,5 @@
 import { NauApiError, NauUnauthorizedError, NauForbiddenError, NauNotFoundError } from './errors'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
 export interface NauClientOptions {
   baseUrl: string

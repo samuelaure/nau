@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api-client'
-import { Block, CreateBlockDto, UpdateBlockDto } from '@samuelaure/types'
+import { Block, CreateBlockDto, UpdateBlockDto } from '@samuelaure/nau-types'
 import {
   insertOptimistic,
   replaceOptimistic,

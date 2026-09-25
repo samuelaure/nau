@@ -1,4 +1,4 @@
-import { Block } from '@samuelaure/types'
+import { Block } from '@samuelaure/nau-types'
 import { HierarchicalBlock } from '@9nau/core'
 
 /**

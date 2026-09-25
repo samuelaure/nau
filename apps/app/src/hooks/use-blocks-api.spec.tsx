@@ -4,7 +4,7 @@ import '@testing-library/jest-dom'
 import { ReactNode } from 'react'
 import { useGetBlocks, useCreateBlock, useUpdateBlock, useDeleteBlock } from './use-blocks-api'
 import { apiClient } from '@/lib/api-client'
-import { CreateBlockDto, UpdateBlockDto } from '@samuelaure/types'
+import { CreateBlockDto, UpdateBlockDto } from '@samuelaure/nau-types'
 import { makeBlock } from '@/test/block-fixture'
 
 // Mock the API client

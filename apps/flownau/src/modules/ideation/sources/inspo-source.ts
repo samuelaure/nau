@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 import { logger, logError } from '@/modules/shared/logger'
 
 export interface SourceConcept {

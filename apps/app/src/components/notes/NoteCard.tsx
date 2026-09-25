@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { Block, UpdateBlockDto } from '@samuelaure/types'
+import { Block, UpdateBlockDto } from '@samuelaure/nau-types'
 import { cn } from '@9nau/ui/lib/utils'
 import { CheckSquare, BookOpen, Bookmark, Trash2 } from 'lucide-react'
 import { useDashboardStore } from '@/lib/state/dashboard-store'

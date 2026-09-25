@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getOrRefreshSession } from '@nau/auth'
+import { getOrRefreshSession } from '@samuelaure/nau-auth'
 
 // AUTH_PROVIDER=local (default): this app serves its own /login — anyone
 // can clone just this repo, run `prisma migrate deploy`, and log in without

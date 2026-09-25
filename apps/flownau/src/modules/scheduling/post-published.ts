@@ -1,7 +1,7 @@
 import { prisma } from '@/modules/shared/prisma'
 import { logger } from '@/modules/shared/logger'
 import { runCoverageChecks } from './coverage.service'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 import { notifyTomorrowDigest } from '@/modules/notifications/approval-notifications'
 
 export async function onPostPublished(postId: string, brandId: string): Promise<void> {

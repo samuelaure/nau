@@ -5,7 +5,7 @@ import { getAuthUser } from '@/lib/auth'
 import { prisma } from '@/modules/shared/prisma'
 import { checkBrandAccessForRoute } from '@/lib/auth'
 import { validateServiceToken } from '@/modules/shared/nau-auth'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
 /**
  * GET /api/brands/{brandId}/social-profiles

@@ -18,12 +18,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@nau/auth": "workspace:*",
-    "@samuelaure/types": "^0.1.0"
+    "@samuelaure/nau-auth": "^0.1.0",
+    "@samuelaure/nau-types": "^0.1.0"
   },
   "devDependencies": {
-    "@nau/auth": "workspace:*",
-    "@samuelaure/types": "^0.1.0",
+    "@samuelaure/nau-auth": "^0.1.0",
+    "@samuelaure/nau-types": "^0.1.0",
     "typescript": "^5.8.3",
     "@types/node": "^24.1.0"
   },

@@ -1,4 +1,4 @@
-import { getOrRefreshSessionFromCookieStore } from '@nau/auth'
+import { getOrRefreshSessionFromCookieStore } from '@samuelaure/nau-auth'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { NextResponse } from 'next/server'

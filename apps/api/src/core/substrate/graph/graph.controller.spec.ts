@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { GraphController } from './graph.controller';
 import { GraphService } from './graph.service';
 import { JwtAuthGuard } from '../../../auth/jwt-auth.guard';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 
 describe('GraphController', () => {
   let controller: GraphController;

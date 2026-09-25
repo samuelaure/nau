@@ -6,7 +6,7 @@ import { CreateBlockDto } from './dto/create-block.dto';
 import { UpdateBlockDto } from './dto/update-block.dto';
 import { FindBlocksQueryDto } from './dto/find-blocks-query.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import type { AccessTokenPayload } from '@samuelaure/types';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 
 describe('BlocksController', () => {
   let controller: BlocksController;

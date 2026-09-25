@@ -1,4 +1,4 @@
-import { Block } from '@samuelaure/types'
+import { Block } from '@samuelaure/nau-types'
 import { format, isToday } from 'date-fns'
 
 export type HierarchicalBlock = Block & {

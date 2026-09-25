@@ -24,8 +24,8 @@ import {
   buildRefreshTokenCookie,
   buildClearCookies,
   COOKIE_REFRESH_TOKEN,
-} from '@nau/auth';
-import type { AccessTokenPayload } from '@samuelaure/types';
+} from '@samuelaure/nau-auth';
+import type { AccessTokenPayload } from '@samuelaure/nau-types';
 
 const COOKIE_DOMAIN = process.env['COOKIE_DOMAIN'] ?? '.9nau.com';
 const IS_SECURE = process.env['NODE_ENV'] === 'production';

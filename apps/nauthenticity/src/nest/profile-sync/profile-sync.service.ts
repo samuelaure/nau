@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { IngestionService } from '../ingestion/ingestion.service'
 import { getProfileInfo } from '../../services/apify.service'
 import { logger } from '../../utils/logger'
-import { signServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
 @Injectable()
 export class ProfileSyncService {
