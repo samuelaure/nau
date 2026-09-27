@@ -176,7 +176,7 @@ Each "content" is a paragraph (30–60 words) describing the concept clearly eno
     const apiURL = this.config.get<string>('NAU_API_URL')
     const authSecret = this.config.get<string>('AUTH_SECRET')
     if (apiURL && authSecret) {
-      const { signServiceToken } = await import('@nau/auth')
+      const { signServiceToken } = await import('@samuelaure/nau-auth')
       signServiceToken({ secret: authSecret, iss: 'nauthenticity', aud: 'api' })
         .then((token) => {
           reportUsage({
@@ -462,7 +462,7 @@ Return JSON: { "sourceConcepts": ["...", "..."] }`,
     const authSecret = this.config.get<string>('AUTH_SECRET')
     if (!flownauUrl || !authSecret) throw new Error('FLOWNAU_URL or AUTH_SECRET not configured')
 
-    const { signServiceToken } = await import('@nau/auth')
+    const { signServiceToken } = await import('@samuelaure/nau-auth')
     const axios = (await import('axios')).default
     const token = await signServiceToken({ secret: authSecret, iss: 'nauthenticity', aud: 'flownau' })
 

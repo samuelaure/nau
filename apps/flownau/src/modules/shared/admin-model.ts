@@ -23,7 +23,7 @@ const FEATURE_MAP: Record<AdminModelFeature, LLMFeature> = {
 
 /**
  * Resolves the LLM client for a feature, checking for an admin override first.
- * Falls back to the @nau/llm-client feature default if no override is set.
+ * Falls back to the @samuelaure/nau-llm-client feature default if no override is set.
  */
 export async function getAdminModelClient(feature: AdminModelFeature): Promise<FeatureClient> {
   const settingKey = ADMIN_MODEL_SETTING_KEYS[feature]

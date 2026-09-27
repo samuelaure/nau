@@ -318,7 +318,7 @@ Return ONLY valid JSON matching this shape:
     const authSecret = this.config.get<string>('AUTH_SECRET')
     const apiUrl = this.config.get<string>('NAU_API_URL')
     if (authSecret && apiUrl) {
-      const { signServiceToken } = await import('@nau/auth')
+      const { signServiceToken } = await import('@samuelaure/nau-auth')
       signServiceToken({ secret: authSecret, iss: 'nauthenticity', aud: 'api' })
         .then((token) =>
           reportUsage({
@@ -354,7 +354,7 @@ Return ONLY valid JSON matching this shape:
     }
 
     try {
-      const { signServiceToken } = await import('@nau/auth')
+      const { signServiceToken } = await import('@samuelaure/nau-auth')
       const token = await signServiceToken({ secret: authSecret, iss: 'nauthenticity', aud: 'flownau' })
 
       await axios.patch(

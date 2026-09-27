@@ -3,7 +3,7 @@ import { MODEL_REGISTRY, type LLMProvider } from '@samuelaure/nau-llm-client'
 
 /**
  * Resolved AI model information — maps a persona's AIModel enum to the
- * registry ID and API model string from @nau/llm-client.
+ * registry ID and API model string from @samuelaure/nau-llm-client.
  */
 export interface ResolvedModel {
   provider: LLMProvider
@@ -12,7 +12,7 @@ export interface ResolvedModel {
 }
 
 /**
- * Maps AIModel enum values to their @nau/llm-client registry IDs.
+ * Maps AIModel enum values to their @samuelaure/nau-llm-client registry IDs.
  *
  * Registry IDs must match entries in packages/llm-client/src/registry.ts.
  * When a model is removed or renamed: update both here and in the registry.
@@ -35,7 +35,7 @@ const DEFAULT_REGISTRY_ID = 'groq/llama-3.3-70b'
 
 /**
  * Resolves an AIModel enum value to provider + API model string.
- * Uses the @nau/llm-client registry as the source of truth.
+ * Uses the @samuelaure/nau-llm-client registry as the source of truth.
  */
 export function resolveModelId(modelSelection: AIModel | string): ResolvedModel {
   const registryId = MODEL_MAP[modelSelection as AIModel] ?? DEFAULT_REGISTRY_ID

@@ -288,7 +288,7 @@ const transcribeVideo = async (
 };
 
 const createEmbedding = async (text: string, transcriptId: string): Promise<void> => {
-  const { getClientForFeature } = await import('@nau/llm-client');
+  const { getClientForFeature } = await import('@samuelaure/nau-llm-client');
   const { client, model } = getClientForFeature('embedding');
 
   const result = await client.createEmbedding({
@@ -606,7 +606,7 @@ const triggerFirstProfileSynthesis = async (socialProfileId: string): Promise<vo
   });
   if (!membership) return;
 
-  const { signServiceToken } = await import('@nau/auth');
+  const { signServiceToken } = await import('@samuelaure/nau-auth');
   const token = await signServiceToken({ secret: authSecret, iss: 'nauthenticity-worker', aud: 'nauthenticity' });
   const port = config.port ?? 3000;
   await fetch(`http://localhost:${port}/api/v1/social-profiles/${socialProfileId}/intelligence/generate`, {
@@ -631,7 +631,7 @@ const handleSynthesizeBatch = async (
 
   if (posts.length === 0) return;
 
-  const { getClientForFeature } = await import('@nau/llm-client');
+  const { getClientForFeature } = await import('@samuelaure/nau-llm-client');
   const { client, model } = getClientForFeature('synthesis');
 
   // Cache profile ownership per socialProfileId to avoid repeated queries
@@ -841,7 +841,7 @@ const handleYoutubeIngest = async (job: Job): Promise<void> => {
   const video = await prisma.youtubeVideo.findUnique({ where: { id: youtubeVideoId } });
   if (!video) throw new Error(`YoutubeVideo ${youtubeVideoId} not found`);
 
-  const { getClientForFeature } = await import('@nau/llm-client');
+  const { getClientForFeature } = await import('@samuelaure/nau-llm-client');
   const { client, model } = getClientForFeature('synthesis');
 
   const brandLanguage = (await prisma.brand.findUnique({ where: { id: video.brandId }, select: { language: true } }))?.language ?? 'Spanish';
@@ -951,7 +951,7 @@ const handleBlogIngest = async (job: Job): Promise<void> => {
   const post = await prisma.blogPost.findUnique({ where: { id: blogPostId } });
   if (!post) throw new Error(`BlogPost ${blogPostId} not found`);
 
-  const { getClientForFeature } = await import('@nau/llm-client');
+  const { getClientForFeature } = await import('@samuelaure/nau-llm-client');
   const { client, model } = getClientForFeature('synthesis');
 
   const brandLanguage = (await prisma.brand.findUnique({ where: { id: post.brandId }, select: { language: true } }))?.language ?? 'Spanish';

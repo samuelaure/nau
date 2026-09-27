@@ -33,11 +33,11 @@ export interface JournalSourceRow {
 /**
  * What Time sends to ask Journal to generate a synthesis.
  *
- * Transcribed from `GenerateSynthesisDto` in `@nau/types`
+ * Transcribed from `GenerateSynthesisDto` in `@samuelaure/nau-types`
  * (`packages/types/src/index.ts`) — kept there today as the wire DTO for
  * `POST /journal/synthesis`, with `sourceKind` inlined as a literal rather
  * than importing this package, so the dependency stayed one-way before this
- * package existed to depend on. Whether `@nau/types` should now re-export
+ * package existed to depend on. Whether `@samuelaure/nau-types` should now re-export
  * this instead of keeping its own copy is exactly the kind of question this
  * draft exists to raise, not to answer unilaterally.
  */

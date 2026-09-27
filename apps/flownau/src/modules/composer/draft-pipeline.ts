@@ -291,7 +291,7 @@ async function runDynamicReelPath(args: {
 
   logger.info({ brandId, templateId, provider, model, promptSlotCount: promptSlots.length }, '[DraftPipeline] DynamicReel LLM call')
 
-  type ParseResult = { parsed: Record<string, unknown>; usage: import('@nau/llm-client').LLMUsage }
+  type ParseResult = { parsed: Record<string, unknown>; usage: import('@samuelaure/nau-llm-client').LLMUsage }
   const callAndParse = async (): Promise<ParseResult> => {
     const result = await llm.chatCompletion({
       model,
@@ -393,7 +393,7 @@ async function runSlotPath(args: {
 
   logger.info({ brandId, templateId, provider, model }, '[DraftPipeline] Slot LLM call')
 
-  type SlotResult = { parsed: Record<string, unknown>; usage: import('@nau/llm-client').LLMUsage }
+  type SlotResult = { parsed: Record<string, unknown>; usage: import('@samuelaure/nau-llm-client').LLMUsage }
   const callAndParse = async (): Promise<SlotResult> => {
     const result = await llm.chatCompletion({
       model,

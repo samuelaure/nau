@@ -51,7 +51,7 @@ export const useGetBlocks = (params: FindBlocksParams) => {
 /**
  * A block, optionally placed on a period in the same request.
  *
- * `CreateBlockDto.planning` already carries this — see `@nau/types`. This
+ * `CreateBlockDto.planning` already carries this — see `@samuelaure/nau-types`. This
  * used to be a locally-invented `schedule: {startDate, endDate, rrule}` shape
  * that never matched any endpoint (nau#93): the real field, and the real
  * one-request guarantee, come from the DTO itself now.

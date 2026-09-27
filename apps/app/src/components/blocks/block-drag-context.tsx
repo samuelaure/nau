@@ -53,7 +53,7 @@ export interface RegisteredPeriod {
 /**
  * The stable id a period's own header uses as a drop target — distinct from
  * any row id (`blockId@occurrenceAt`), which always contains an `@`
- * (blockIds never do, per @nau/types' cuid format) so the two id spaces
+ * (blockIds never do, per @samuelaure/nau-types' cuid format) so the two id spaces
  * can never collide without a lookup table.
  */
 export function periodRowId(key: string): string {

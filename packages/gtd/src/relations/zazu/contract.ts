@@ -12,7 +12,7 @@
  *
  * `apps/api/src/triage/triage.controller.ts`'s `TriageDto`
  * (`journalOnly: false` branch) is today's actual wire shape, built against
- * `@nau/types`' `TriageRequestDto` — the request Zazŭ already sends via
+ * `@samuelaure/nau-types`' `TriageRequestDto` — the request Zazŭ already sends via
  * `dispatchToActions` in `apps/zazu/src/voicenote-skill.ts`. This draft is
  * that same shape, narrowed to what GTD's triage actually needs (no
  * `brandId` — GTD routes toward `content_idea` too per the blueprint's §6.4,

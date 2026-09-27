@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Journal's published contract, enforced at runtime.
  *
- * These shapes existed as TypeScript interfaces in `@nau/types`, but a TS type
+ * These shapes existed as TypeScript interfaces in `@samuelaure/nau-types`, but a TS type
  * is erased at exactly the boundary where the guarantee is needed — the write
  * to a JSON column. The code they replace cast through `unknown` on the way in
  * and out, so nothing was checked on write and nothing was guaranteed on read.

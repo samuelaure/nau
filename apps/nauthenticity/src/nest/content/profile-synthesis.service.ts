@@ -93,7 +93,7 @@ Rules:
     const apiURL = this.config.get<string>('NAU_API_URL')
     const authSecret = this.config.get<string>('AUTH_SECRET')
     if (apiURL && authSecret) {
-      const { signServiceToken } = await import('@nau/auth')
+      const { signServiceToken } = await import('@samuelaure/nau-auth')
       signServiceToken({ secret: authSecret, iss: 'nauthenticity', aud: 'api' })
         .then((token) =>
           reportUsage({
@@ -214,7 +214,7 @@ Return JSON: { "synthesis": "...", "concepts": [{ "content": "..." }, ...] }`
     const apiURL = this.config.get<string>('NAU_API_URL')
     const authSecret = this.config.get<string>('AUTH_SECRET')
     if (!apiURL || !authSecret) return
-    import('@nau/auth').then(({ signServiceToken }) =>
+    import('@samuelaure/nau-auth').then(({ signServiceToken }) =>
       signServiceToken({ secret: authSecret, iss: 'nauthenticity', aud: 'api' })
         .then((token) =>
           reportUsage({

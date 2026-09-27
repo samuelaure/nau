@@ -18,7 +18,7 @@ async function notifyAdminNewUser(email: string, name?: string): Promise<void> {
   const secret = process.env.AUTH_SECRET;
   if (!zazuUrl || !secret) return;
   const displayName = name ? `${name} (${email})` : email;
-  const { signServiceToken } = await import('@nau/auth');
+  const { signServiceToken } = await import('@samuelaure/nau-auth');
   const token = await signServiceToken({ iss: '9nau-api', aud: 'zazu', secret });
   await fetch(`${zazuUrl}/api/internal/notify-admin`, {
     method: 'POST',
@@ -230,7 +230,7 @@ export class AuthService {
     const zazuUrl = process.env.ZAZU_INTERNAL_URL;
     const secret = process.env.AUTH_SECRET;
     if (!zazuUrl || !secret) return;
-    const { signServiceToken } = await import('@nau/auth');
+    const { signServiceToken } = await import('@samuelaure/nau-auth');
     const token = await signServiceToken({ iss: '9nau-api', aud: 'zazu', secret });
     await fetch(`${zazuUrl}/api/internal/users/${telegramId}`, {
       method: 'PATCH',

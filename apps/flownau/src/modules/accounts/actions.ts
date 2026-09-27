@@ -42,7 +42,7 @@ async function syncToNauthenticity(
       return
     }
 
-    const { signServiceToken } = await import('@nau/auth')
+    const { signServiceToken } = await import('@samuelaure/nau-auth')
     const token = await signServiceToken({ secret: authSecret, iss: 'flownau', aud: 'nauthenticity' })
 
     await fetch(`${nauthenticityUrl}/api/v1/social-profiles/sync`, {
@@ -232,7 +232,7 @@ export async function updateBrand(brandId: string, formData: FormData) {
         body: JSON.stringify({ language }),
       }),
       authSecret
-        ? import('@nau/auth').then(({ signServiceToken }) =>
+        ? import('@samuelaure/nau-auth').then(({ signServiceToken }) =>
             signServiceToken({ secret: authSecret, iss: 'flownau', aud: 'nauthenticity' }).then(
               (svcToken) =>
                 fetch(`${nauthenticityUrl}/api/v1/_service/brands/${parsedId}/settings`, {
@@ -270,7 +270,7 @@ export async function syncBrandContextFromNauthenticity(
   const authSecret = process.env.AUTH_SECRET
   if (!authSecret) throw new Error('AUTH_SECRET not configured')
 
-  const { signServiceToken } = await import('@nau/auth')
+  const { signServiceToken } = await import('@samuelaure/nau-auth')
   const svcToken = await signServiceToken({
     secret: authSecret,
     iss: 'flownau',
