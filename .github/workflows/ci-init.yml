@@ -42,9 +42,8 @@ jobs:
 
             # Create app directories (idempotent, mkdir -p is safe)
             echo "  → Creating directory structure"
-            mkdir -p ~/apps/{api,flownau,app,nauthenticity,whatsnau}
+            mkdir -p ~/apps/{api,app,nauthenticity,whatsnau}
             echo "    ✓ ~/apps/api"
-            echo "    ✓ ~/apps/flownau"
             echo "    ✓ ~/apps/app"
             echo "    ✓ ~/apps/nauthenticity"
             echo "    ✓ ~/apps/whatsnau"
