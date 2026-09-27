@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { X } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { useNotificationsStore } from './notifications-store'
 
 /**

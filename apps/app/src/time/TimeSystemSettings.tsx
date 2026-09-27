@@ -1,7 +1,7 @@
 'use client'
 
 import { CalendarDays, Loader2 } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { gregorian } from '@nau/time'
 import { useTimeSystems, useUpdateTimeSystem } from './use-time-systems'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'

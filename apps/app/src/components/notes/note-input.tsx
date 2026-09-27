@@ -3,8 +3,8 @@
 import * as React from 'react'
 import { useCreateNote } from '@/references/use-notes'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
-import { Card } from '@9nau/ui/components/card'
-import { Button } from '@9nau/ui/components/button'
+import { Card } from '@samuelaure/nau-ui/components/card'
+import { Button } from '@samuelaure/nau-ui/components/button'
 
 export function NoteInput() {
   const [isExpanded, setExpanded] = React.useState(false)

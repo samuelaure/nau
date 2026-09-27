@@ -1,8 +1,15 @@
 'use client'
 
 import * as React from 'react'
-import { cn } from '../lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 
+// Lives here, not in @samuelaure/nau-ui, even though app already depends on
+// that package for cn/Button: this component calls app's own API routes
+// directly (fetch to apiUrl + a JWT read from localStorage, a
+// zazu-specific dismiss cookie), which is app behavior, not a reusable
+// design-system piece. Same call made when this moved out of the old
+// packages/nau-ui into nau-sso's own copy — app needs its own copy too,
+// since it was never only nau-sso's consumer.
 const COOKIE_KEY = 'zazu_banner_dismissed'
 const COOKIE_TTL_HOURS = 12
 

@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 /*
- * shadcn/ui's standard token set. `@9nau/ui` (packages/nau-ui) was written
+ * shadcn/ui's standard token set. `@samuelaure/nau-ui` (its own repo now,
+ * formerly packages/nau-ui in this monorepo) was written
  * against these variable names from the start (`bg-primary`,
  * `text-primary-foreground`, `bg-card`, etc. — see button.tsx, card.tsx) but
  * they were never actually defined anywhere in the repo, in either app or

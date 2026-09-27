@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { getSettingsPanels } from '@/core/module-registry/registry'
 
 /**

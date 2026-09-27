@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Block } from '@samuelaure/nau-types'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { NoteGrid } from './NoteGrid'
 
 interface NotesInboxSectionProps {

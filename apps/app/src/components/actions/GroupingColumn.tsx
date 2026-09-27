@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useDroppable } from '@dnd-kit/core'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import type { ScaleId } from '@nau/time'
 import { usePeriodsIn, type ResolvedPeriod } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'

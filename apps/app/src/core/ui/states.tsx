@@ -1,8 +1,8 @@
 'use client'
 
 import { Loader2, AlertCircle } from 'lucide-react'
-import { Button } from '@9nau/ui/components/button'
-import { cn } from '@9nau/ui/lib/utils'
+import { Button } from '@samuelaure/nau-ui/components/button'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 
 /**
  * The three states every asynchronous surface has, in one place.

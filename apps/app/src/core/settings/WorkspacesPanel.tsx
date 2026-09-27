@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@9nau/ui/components/button'
-import { Input } from '@9nau/ui/components/input'
+import { Button } from '@samuelaure/nau-ui/components/button'
+import { Input } from '@samuelaure/nau-ui/components/input'
 import {
   Plus, ChevronDown, ChevronRight, Building2,
   Trash2, Check, X, PencilLine,

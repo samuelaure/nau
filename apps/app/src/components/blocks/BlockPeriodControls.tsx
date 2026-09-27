@@ -1,7 +1,7 @@
 'use client'
 
 import { Layers, CheckSquare, Inbox } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { GRANULARITIES } from '@/actions/periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { useActionsAdapter } from '@/components/actions/use-actions-adapter'

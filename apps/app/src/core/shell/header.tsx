@@ -3,8 +3,8 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { Menu, Search as SearchIcon, RefreshCw, Settings, Moon, Sun, User, LogOut } from 'lucide-react'
-import { Button } from '@9nau/ui/components/button'
-import { cn } from '@9nau/ui/lib/utils'
+import { Button } from '@samuelaure/nau-ui/components/button'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { useShellStore } from './shell-store'
 import { useUiStore } from '@/lib/state/ui-store'
 

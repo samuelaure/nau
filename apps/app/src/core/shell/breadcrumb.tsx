@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { ChevronRight, MoreHorizontal } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 
 export interface BreadcrumbItem {
   id: string

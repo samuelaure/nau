@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter as FontSans } from 'next/font/google'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { AppProvider } from '@/providers/app-provider'
 import './globals.css'
 import React from 'react'

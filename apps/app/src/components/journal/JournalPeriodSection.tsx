@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from 'react'
 import { BookOpen, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import type { JournalEntryView } from '@/journal/use-journal-api'
 import { useCreateJournalEntry, useDeleteJournalEntry, useUpdateJournalEntry } from '@/journal/use-journal-api'
 import { EditableText } from './EditableText'

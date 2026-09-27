@@ -2,9 +2,9 @@
 
 import { useState } from 'react'
 import { Plus, FolderOpen, PencilLine, Trash2, Check, X } from 'lucide-react'
-import { Button } from '@9nau/ui/components/button'
-import { Input } from '@9nau/ui/components/input'
-import { cn } from '@9nau/ui/lib/utils'
+import { Button } from '@samuelaure/nau-ui/components/button'
+import { Input } from '@samuelaure/nau-ui/components/input'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import {
   useGetWorkspaces,
   useGetProjects,

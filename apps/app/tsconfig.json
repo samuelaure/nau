@@ -21,17 +21,11 @@
     "incremental": true,
     "paths": {
       "@/*": ["./src/*"],
-      "@9nau/ui": ["../../packages/nau-ui/src/index.ts"],
-      "@9nau/ui/*": ["../../packages/nau-ui/src/*"],
       "@9nau/core": ["../../packages/nau-core/src/index.ts"],
-      "@9nau/core/*": ["../../packages/nau-core/src/*"]
+      "@9nau/core/*": ["../../packages/nau-core/src/*"],
+      "@samuelaure/nau-ui/*": ["./node_modules/@samuelaure/nau-ui/dist/*"]
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "cypress"],
-  "references": [
-    {
-      "path": "../../packages/nau-ui"
-    }
-  ]
+  "exclude": ["node_modules", "cypress"]
 }

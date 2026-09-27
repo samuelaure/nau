@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { X, Loader2 } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { GRANULARITIES, toKey, type Granularity } from '@/actions/periods'
 import { useGetPlanning, useUpsertPlanning, useRemovePlanningByBlockId } from '@/hooks/use-schedule-api'
 import { notify } from '@/core/notifications/notifications-store'

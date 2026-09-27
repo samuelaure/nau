@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { cn } from '@9nau/ui/lib/utils'
-import { Card } from '@9nau/ui/components/card'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
+import { Card } from '@samuelaure/nau-ui/components/card'
 import { useCapture, ROOT_TRAY_ID } from '@/gtd/use-gtd'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { notify } from '@/core/notifications/notifications-store'

@@ -41,7 +41,6 @@ const nextConfig = {
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }]
   },
-  transpilePackages: ['@9nau/ui'],
 }
 
 export default nextConfig

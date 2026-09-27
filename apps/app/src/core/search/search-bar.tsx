@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { Search as SearchIcon, Loader2 } from 'lucide-react'
-import { Input } from '@9nau/ui/components/input'
+import { Input } from '@samuelaure/nau-ui/components/input'
 import { searchAllModules } from '@/core/module-registry/registry'
 import type { SearchResult } from '@/core/module-registry/contract'
 

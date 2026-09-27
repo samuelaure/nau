@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { usePeriodAt, type ResolvedPeriod } from '@/core/periods/use-periods'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import { stepDate } from '@/core/periods/scroll-window'

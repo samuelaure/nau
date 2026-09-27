@@ -2,8 +2,8 @@
 
 import React, { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, Sparkles, BookOpen, FileText, Plus } from 'lucide-react'
-import { Button } from '@9nau/ui/components/button'
-import { cn } from '@9nau/ui/lib/utils'
+import { Button } from '@samuelaure/nau-ui/components/button'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { JournalCapture } from './JournalCapture'
 import { EditableText } from './EditableText'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'

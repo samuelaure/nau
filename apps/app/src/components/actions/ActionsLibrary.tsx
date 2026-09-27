@@ -2,7 +2,7 @@
 
 import { FormEvent, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Circle, FolderKanban, Plus, Repeat, Trash2 } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { useActiveWorkspaceId } from '@/core/identity/workspace-store'
 import {
   type ActionItem,

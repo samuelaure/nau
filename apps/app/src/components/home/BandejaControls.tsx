@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { LayoutGrid, List, Rows3, ChevronDown } from 'lucide-react'
-import { cn } from '@9nau/ui/lib/utils'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { useShellStore } from '@/core/shell/shell-store'
 import { useNotesViewStore, type NotesGroupBy } from '@/components/notes/notes-view-store'
 

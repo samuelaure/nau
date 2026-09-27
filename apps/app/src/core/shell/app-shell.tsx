@@ -2,9 +2,9 @@
 
 import * as React from 'react'
 import { ArrowUp } from 'lucide-react'
-import { Button } from '@9nau/ui/components/button'
-import { TelegramLinkBanner } from '@9nau/ui'
-import { cn } from '@9nau/ui/lib/utils'
+import { Button } from '@samuelaure/nau-ui/components/button'
+import { TelegramLinkBanner } from './TelegramLinkBanner'
+import { cn } from '@samuelaure/nau-ui/lib/utils'
 import { Header } from './header'
 import { Sidebar } from './sidebar'
 import { useShellStore } from './shell-store'
