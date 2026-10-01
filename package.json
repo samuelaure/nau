@@ -1,17 +1,16 @@
 {
-  "name": "nau-platform",
+  "name": "nau",
   "version": "0.0.0",
   "private": true,
-  "description": "naŭ Platform monorepo",
+  "description": "naŭ — personal Second Brain (notes, journal, habits, actions). Core app of the naŭ ecosystem.",
   "packageManager": "pnpm@10.14.0",
   "scripts": {
     "build": "turbo run build",
-    "dev": "docker compose -f docker-compose.dev.yml up -d && turbo run dev worker --concurrency=20 --continue",
+    "dev": "docker compose -f docker-compose.dev.yml up -d && turbo run dev --concurrency=20 --continue",
     "infra:up": "docker compose -f docker-compose.dev.yml up -d",
     "infra:down": "docker compose -f docker-compose.dev.yml down",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
-    "build:packages": "pnpm -r --filter './packages/**' build",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
     "e2e:report": "playwright show-report"

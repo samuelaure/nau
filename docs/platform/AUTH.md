@@ -1,6 +1,8 @@
-# naŭ Platform — Authentication & Authorization
+# naŭ — Authentication & Authorization
 
-> The auth model for the entire platform. This doc is the single source of truth. Any auth code in any service must conform to what's written here.
+> The auth model for the naŭ ecosystem. This doc is updated to reflect what's actually
+> implemented, verified against the real code — not the design as originally planned. Where the
+> two differ, it's called out explicitly rather than left to look like shipped behavior.
 
 ---
 
@@ -10,11 +12,13 @@ Three auth contexts, one model:
 
 | Context | Caller | Mechanism |
 |---|---|---|
-| **User auth** | Browser / mobile client | Access + refresh tokens in HttpOnly cookies (web) or in response body (mobile), signed by 9naŭ API |
-| **Service-to-service** | One platform service calling another | Short-lived JWT signed by caller with per-service secret |
-| **Cron** | Cloud Scheduler / Vercel Cron hitting flownaŭ | `Authorization: Bearer <CRON_SECRET>` |
+| **User auth** | Browser / mobile client | Access + refresh tokens in HttpOnly cookies (web) or in response body (mobile), signed by naŭ API |
+| **Service-to-service** | One ecosystem service calling another | JWT signed with a secret shared across services — see §4 for why this isn't per-service yet |
+| **Cron** | External scheduler hitting flownaŭ | `Authorization: Bearer <CRON_SECRET>` |
 
-All three verify through the shared `@nau/auth` package. Algorithm (HS256 today, RS256 + JWKS tomorrow) is a config knob, not a code change.
+All three verify through the shared [`nau-auth`](https://github.com/samuelaure/nau-auth) package
+(published to GitHub Packages; formerly `packages/auth` in this monorepo before
+[ADR-010](../decisions/ADR-010-service-separation.md)). Algorithm is HS256.
 
 ---
 
@@ -22,15 +26,36 @@ All three verify through the shared `@nau/auth` package. Algorithm (HS256 today,
 
 ### 2.1. The players
 
-- **`accounts.9nau.com`** — the only app that renders login / register forms. Acts as the OIDC-style identity provider UI.
-- **`api.9nau.com`** — the token issuer. Validates credentials, mints JWTs, stores refresh sessions.
-- **Every other subdomain** (`flownau`, `nauthenticity`, `app`, `zazu`) — JWT verifiers. Never mints tokens, never collects passwords.
+- **`nau-sso`** (accounts.9nau.com) — the identity-provider UI for the ecosystem. Login, register,
+  Telegram linking.
+- **This repo's `app`** — can ALSO render its own login/register, via `AUTH_PROVIDER=local` (the
+  default). See §2.1.1 below — this is the one real deviation from "accounts is the only app that
+  renders login forms."
+- **`api.9nau.com`** (this repo) — the token issuer. Validates credentials, mints JWTs, stores
+  refresh sessions. The actual login/register/logout logic lives entirely here — `nau-sso` and
+  `app`'s own local login are both just UIs calling these same endpoints.
+- **Every other service** (`flownau`, `nauthenticity`, `zazu`) — JWT verifiers. Never mint tokens,
+  never collect passwords.
+
+### 2.1.1. `AUTH_PROVIDER` — local vs. SSO
+
+This repo's `app` ships with its own `/login` and `/register` pages (added in
+[ADR-010](../decisions/ADR-010-service-separation.md), so the repo can run standalone without
+`nau-sso`). Controlled by an env var, read in two places that must stay in sync:
+
+- `AUTH_PROVIDER` (server-side, `middleware.ts`) — `local` (default) or `sso`.
+- `NEXT_PUBLIC_AUTH_PROVIDER` (client-side, `header.tsx`'s logout link) — same two values.
+
+In `local` mode, `app`'s own `/login` and `/register` render the forms and call `api.9nau.com`
+directly via server actions — no redirect to `nau-sso` at all. In `sso` mode, the old behavior:
+redirect to `accounts.9nau.com` for both. Either way, the token issuance in §2.2–2.6 below is
+identical — this setting only decides which app renders the FORM.
 
 ### 2.2. Tokens
 
 | Token | Format | Lifetime | Where stored | Rotated on |
 |---|---|---|---|---|
-| **Access token** (`nau_at`) | JWT, HS256 initially | 15 minutes | `HttpOnly; Secure; SameSite=Lax; Domain=.9nau.com; Path=/` cookie | every 15 min via refresh |
+| **Access token** (`nau_at`) | JWT, HS256 initially | 1 hour | `HttpOnly; Secure; SameSite=Lax; Domain=.9nau.com; Path=/` cookie | every 1h via refresh |
 | **Refresh token** (`nau_rt`) | Opaque 256-bit random string, bcrypt-hashed in `Session` table | 30 days | `HttpOnly; Secure; SameSite=Strict; Domain=.9nau.com; Path=/auth/refresh` cookie | every refresh (rotation) |
 
 Access token JWT claims:
@@ -42,11 +67,15 @@ Access token JWT claims:
   "iss": "api.9nau.com",
   "aud": "nau-platform",
   "iat": 1713888000,
-  "exp": 1713888900
+  "exp": 1713891600
 }
 ```
 
 ### 2.3. Login flow
+
+This is the `AUTH_PROVIDER=sso` flow, with `nau-sso` as the form. In `local` mode, swap
+`accounts.9nau.com` for `app.9nau.com` throughout — the server action is `app`'s own
+`auth-actions.ts` instead of `nau-sso`'s, calling the same `api.9nau.com/auth/login` endpoint.
 
 ```
 1. Browser → accounts.9nau.com/login
@@ -59,7 +88,7 @@ Access token JWT claims:
      - INSERT Session { userId, refreshTokenHash: bcrypt(refreshToken), expiresAt }
      - return { accessToken, refreshToken } to the server action (over nau-network)
 5. accounts server action responds with:
-     Set-Cookie: nau_at=<accessToken>;  HttpOnly; Secure; Domain=.9nau.com; SameSite=Lax;    Path=/;              Max-Age=900
+     Set-Cookie: nau_at=<accessToken>;  HttpOnly; Secure; Domain=.9nau.com; SameSite=Lax;    Path=/;              Max-Age=3600
      Set-Cookie: nau_rt=<refreshToken>; HttpOnly; Secure; Domain=.9nau.com; SameSite=Strict; Path=/auth/refresh;  Max-Age=2592000
      302 → <continue>   (NO token in URL)
 6. Browser follows redirect — cookies travel to all .9nau.com subdomains automatically.
@@ -70,7 +99,7 @@ Access token JWT claims:
 ```
 1. Browser → flownau.9nau.com/dashboard
 2. Browser sends nau_at cookie (travels on .9nau.com)
-3. flownaŭ middleware (via @nau/auth):
+3. flownaŭ middleware (via `nau-auth`):
      jwtVerify(nau_at, config.secret)
      if valid → attach { userId, email } to request
      if invalid/missing → continue to step 5
@@ -123,32 +152,34 @@ Cookies aren't practical for mobile. Instead:
 
 Cookie-based auth on browser clients is vulnerable to CSRF without mitigation.
 
-### 3.1. Same-site cookies (first line of defense)
+### 3.1. Same-site cookies (first line of defense — real, verified against `nau-auth`'s `cookies.ts`)
 
 - Access token: `SameSite=Lax` — blocks cross-site POST/PUT/DELETE/PATCH by default, allows top-level GET navigation.
 - Refresh token: `SameSite=Strict` — never sent on cross-site requests at all. Scoped to `Path=/auth/refresh`.
 
-### 3.2. Double-submit cookie (second line of defense)
+This is the only CSRF mitigation actually in place today.
 
-For all state-changing browser-originated requests (POST/PATCH/DELETE from a `.9nau.com` page):
+### 3.2. Double-submit cookie (planned second line of defense — not built)
+
+`generateCsrfToken()` exists in `nau-auth`'s source, but nothing in `apps/api` or `apps/app` calls
+it — confirmed by grep (`nau_csrf`, `CsrfGuard` appear nowhere outside that one function
+definition). The design, for whenever it's wired up:
 
 ```
 1. Server reads the user's nau_at. If valid, and a nau_csrf cookie doesn't exist:
      Set-Cookie: nau_csrf=<random>; SameSite=Strict; Domain=.9nau.com; Max-Age=3600
    (Note: NOT HttpOnly — the client-side code must be able to read it.)
 
-2. Client-side code (provided by @nau/sdk) reads nau_csrf cookie and sends:
+2. Client-side code reads nau_csrf cookie and sends:
      x-nau-csrf: <random>
    header on every state-changing request.
 
-3. Server (via @nau/auth CSRF middleware) checks:
+3. Server checks:
      request.headers['x-nau-csrf'] === request.cookies['nau_csrf']
    → reject if mismatch.
 ```
 
-CSRF protection is applied automatically by `@nau/auth` middleware when it detects a cookie-authenticated request.
-
-### 3.3. Service-to-service and mobile are exempt
+### 3.3. Service-to-service and mobile are exempt (from the planned model)
 
 - Service tokens travel via `Authorization: Bearer`, not cookies → no CSRF vector.
 - Mobile tokens stored in secure device storage → no CSRF vector.
@@ -157,41 +188,34 @@ CSRF protection is applied automatically by `@nau/auth` middleware when it detec
 
 ## 4. Service-to-service auth
 
-### 4.1. Problem with the current `NAU_SERVICE_KEY`
+### 4.1. What's actually implemented
 
-Single shared secret across all services. If it leaks from one service, all service-to-service calls are compromised. No audit trail of which service called what.
+A single shared secret (`AUTH_SECRET`, the same one used for user JWTs — see
+`apps/api/src/common/guards/service-auth.guard.ts`) signs and verifies service-to-service calls
+via `signServiceToken`/`verifyServiceToken` in
+[`nau-auth`](https://github.com/samuelaure/nau-auth). This is **not** the per-service-secret
+model §4.2 below originally planned — that design was written up but never built. No
+`ServiceClient` table exists; there's nothing to look up `secretHash` by `iss` from. Confirmed by
+reading the real guard code, not assumed from this doc's own earlier claims.
 
-### 4.2. New model: per-service JWTs
+Token claims, as actually signed (`nau-auth`'s `signServiceToken`):
 
-Each caller service has its own credentials stored in 9naŭ API's `ServiceClient` table:
-
-```
-ServiceClient { id: "flownau",        secretHash: <bcrypt> }
-ServiceClient { id: "nauthenticity",  secretHash: <bcrypt> }
-ServiceClient { id: "zazu",           secretHash: <bcrypt> }
-ServiceClient { id: "9nau-api",       secretHash: <bcrypt> }  // api can call itself (rare)
-```
-
-Each service stores its own secret in an env var:
-
-```
-FLOWNAU_SERVICE_SECRET=<plaintext-32-byte-hex>
-NAUTHENTICITY_SERVICE_SECRET=<plaintext-32-byte-hex>
-ZAZU_SERVICE_SECRET=<plaintext-32-byte-hex>
+```json
+{ "iss": "flownau", "aud": "nau-api", "exp": 1713888300, "iat": 1713888000 }
 ```
 
-### 4.3. Making a service call
+No `sub`, no `jti` (so no replay-prevention cache either — that's also still just a plan).
 
-Caller (e.g. flownaŭ calling 9naŭ API):
+Making a call (e.g. flownaŭ calling naŭ API):
 
 ```ts
-import { createServiceToken } from '@nau/auth'
+import { signServiceToken } from '@samuelaure/nau-auth'
 
-const token = createServiceToken({
+const token = await signServiceToken({
   iss: 'flownau',
-  aud: '9nau-api',
-  secret: process.env.FLOWNAU_SERVICE_SECRET,
-  ttl: 300,  // 5 min
+  aud: 'nau-api',
+  secret: process.env.AUTH_SECRET,  // the shared secret, not a per-service one
+  ttlSeconds: 60,
 })
 
 const res = await fetch('https://api.9nau.com/brands/:id/prompts', {
@@ -199,50 +223,63 @@ const res = await fetch('https://api.9nau.com/brands/:id/prompts', {
 })
 ```
 
-Token claims:
-
-```json
-{
-  "iss": "flownau",
-  "aud": "9nau-api",
-  "sub": "service",
-  "exp": 1713888300,
-  "iat": 1713888000,
-  "jti": "uuid-for-replay-prevention"
-}
-```
-
-### 4.4. Receiving a service call
-
-Receiver (9naŭ API `ServiceAuthGuard`):
+Receiving (naŭ API's `ServiceAuthGuard`, real code):
 
 ```ts
+const token = extractBearerToken(req.headers['authorization'])
+req.serviceClient = await verifyServiceToken(token, config.getOrThrow('AUTH_SECRET'))
+```
+
+That's the whole guard — it verifies the signature against the one shared secret and the `aud`
+claim, nothing more.
+
+### 4.2. The originally-planned per-service-secret model (not built)
+
+Kept here as the design intent, not as current behavior — see §4.1 for what actually runs.
+
+**Problem with a single shared secret:** if it leaks from one service, all service-to-service
+calls are compromised, and there's no way to tell which service a leaked token came from.
+
+**Planned model:** each caller service gets its own credentials in a `ServiceClient` table:
+
+```
+ServiceClient { id: "flownau",        secretHash: <bcrypt> }
+ServiceClient { id: "nauthenticity",  secretHash: <bcrypt> }
+ServiceClient { id: "zazu",           secretHash: <bcrypt> }
+```
+
+Each service would store its own secret in its own env var
+(`FLOWNAU_SERVICE_SECRET`, etc.), sign with that instead of the shared `AUTH_SECRET`, and the
+receiver would look up the expected secret by the token's `iss` claim rather than using one
+secret for every caller. Add a `jti` claim and a short-TTL Redis cache on the receiver to reject
+replays. None of this exists yet.
+
+Full planned verification (would replace the real §4.1 guard above):
+
+```
 1. Parse Bearer token from Authorization header.
 2. Decode header to get `iss` claim.
 3. Lookup ServiceClient by iss. If not found or !isActive → 401.
 4. Fetch secretHash; verify token signature using plaintext secret (from env lookup keyed by iss).
-   - In dev/staging: keep a map { iss → secret } in env.
-   - In prod: each receiver service stores expected secrets for callers it trusts. (Or: look up plaintext in its own env by convention: process.env[`SERVICE_SECRET_${iss.toUpperCase()}`].)
 5. Verify aud === own service name.
 6. Verify exp > now.
 7. Verify jti not in recent-replay cache (Redis, 10min TTL).
 8. If all pass → attach { service: iss } to request and proceed.
 ```
 
-### 4.5. Rotation
-
-To rotate a service's secret:
+Rotation under this planned model, for reference:
 
 ```
 1. Generate new secret.
 2. INSERT new ServiceClient row with same id but new secretHash — KEEP the old one temporarily.
-   (Or support a `previousSecretHash` column for overlap window.)
 3. Deploy the new secret to the caller service first.
 4. Verify calls are succeeding with the new secret.
 5. Remove the old secretHash.
 ```
 
-No downtime. Scales to any number of callers.
+Rotating the actual shared `AUTH_SECRET` today has no such overlap window — it's one value, so
+rotating it means a coordinated deploy across every service at once, or a brief window where some
+services reject the others' tokens.
 
 ---
 
@@ -256,7 +293,7 @@ Authorization: Bearer <CRON_SECRET>
 
 `CRON_SECRET` is a single secret shared between the scheduler and flownaŭ. Industry-standard for this class of job. Rotated annually.
 
-Validation via `@nau/auth/validateCronSecret()` — single helper, same across any app that has cron routes.
+Validation via ``nau-auth`/validateCronSecret()` — single helper, same across any app that has cron routes.
 
 ---
 
@@ -264,18 +301,28 @@ Validation via `@nau/auth/validateCronSecret()` — single helper, same across a
 
 Identity (authn) answers "who are you?" Authorization (authz) answers "are you allowed?".
 
-### 6.1. Scopes, not roles, at the token level
+### 6.1. What's actually implemented: per-request DB check, not token scopes
 
-Access tokens carry **scopes** (OAuth-style), not role names. `@nau/auth` resolves scopes at login based on the user's `WorkspaceMember` rows:
+The access token carries no scopes or permissions — just `sub` (user id), as shown in §2.2. Every
+route that needs authorization calls `assertMembership(userId, workspaceId)` (real method,
+`apps/api/src/workspaces/workspaces.service.ts`), which queries `WorkspaceMember` directly on
+every request rather than trusting anything embedded in the JWT. The scopes-in-the-token design
+in §6.2 below was planned but never built — confirmed by grep: no `requireScope` decorator, no
+`scope` claim, anywhere in the real code.
+
+This is simpler than the planned model and has one real cost: every authorized request is a DB
+read, not a JWT parse. For this app's traffic that tradeoff was never worth revisiting.
+
+### 6.2. The originally-planned scope-based model (not built)
+
+Kept as design intent. Access tokens would carry **scopes** (OAuth-style), not role names:
 
 ```ts
 // Example scopes in access token
 scope: "workspace:cmo4...:owner workspace:cmo5...:admin brand:cmb7...:write"
 ```
 
-### 6.2. Enforcement
-
-Each API route declares required scopes. `@nau/auth`'s `requireAuth()` middleware parses scopes, and the route handler checks:
+Each API route would declare required scopes, enforced by a decorator:
 
 ```ts
 @requireAuth()
@@ -287,7 +334,7 @@ class BrandsController {
 }
 ```
 
-### 6.3. Role → scope mapping
+### 6.3. Role → scope mapping (as planned, not current behavior)
 
 | WorkspaceRole | Scopes granted for that workspace |
 |---|---|
@@ -303,50 +350,68 @@ Currently permissions are workspace-scoped. For SaaS teams where different peopl
 
 ---
 
-## 7. The `@nau/auth` package
+## 7. The [`nau-auth`](https://github.com/samuelaure/nau-auth) package
 
-Single shared library, used by every service.
+Single shared library, published to GitHub Packages, consumed by every service that verifies
+tokens. Real exports, by entry point (verified against the package's own `src/`, not the
+originally-planned API surface):
 
 ```ts
-// Token operations
-createAccessToken(payload, config)
-createRefreshToken()         // opaque, 256-bit
-hashRefreshToken(token)      // bcrypt
-verifyUserToken(token, config)
-createServiceToken({ iss, aud, secret, ttl })
-verifyServiceToken(token, { expectedAud, getSecretByIssuer })
+// Core (@samuelaure/nau-auth)
+verifyAccessToken(token, secret)
+signServiceToken({ iss, aud, secret, ttlSeconds })
+verifyServiceToken(token, secret, expectedAudience?)
+extractBearerToken(authorizationHeader)
+generateCsrfToken()   // exists, unused by any real consumer — see §3.2
+verifyCsrfToken()     // same
 
-// Middleware factories (framework-specific exports)
-// - @nau/auth/nestjs: JwtAuthGuard, ServiceAuthGuard, CsrfGuard
-// - @nau/auth/next: requireAuth(), requireService(), csrfMiddleware()
+// Cookies (@samuelaure/nau-auth)
+buildAccessTokenCookie(token, opts)
+buildRefreshTokenCookie(token, opts)
+buildClearCookies(opts)
 
-// Cron
-validateCronSecret(request)
+// NestJS (@samuelaure/nau-auth/nestjs)
+JwtAuthGuard, ServiceAuthGuard  // real, used by apps/api
+CurrentUser, CurrentService     // param decorators
+
+// Next.js (@samuelaure/nau-auth/nextjs)
+getSession(request), requireSession(request)
+getSessionFromCookieStore(cookieStore)
+getOrRefreshSession(request), getOrRefreshSessionFromCookieStore(cookieStore)
 ```
 
-The package is algorithm-agnostic. Today it uses HS256 via `jose`. To move to RS256:
+No `createAccessToken`/`createRefreshToken`/`hashRefreshToken` exports here at all — `apps/api`'s
+own `AuthService` (this repo) signs access tokens directly via NestJS's own `JwtService`
+(`this.jwt.sign(...)`), not through `nau-auth`. The shared package only ever VERIFIES tokens
+(`verifyAccessToken`) — issuance is the API's own concern, which makes sense: it's the only
+service that ever needs to issue one. `validateCronSecret()` doesn't exist in this package
+either; cron auth (§5) is a plain string comparison inline in the cron route itself, wherever one
+exists.
 
-1. Deploy new `9nau-api` version that signs with private key + exposes JWKS at `/.well-known/jwks.json`.
-2. Bump `@nau/auth` version that verifies via JWKS (with fallback to HS256 during overlap).
+The package is HS256-only today — no JWKS/RS256 support, despite what an earlier version of this
+doc said. The planned upgrade path (not scheduled, no target date):
+
+1. Deploy new `api` version that signs with a private key + exposes JWKS at `/.well-known/jwks.json`.
+2. Bump `nau-auth` to a version that verifies via JWKS, with fallback to HS256 during overlap.
 3. Rolling-update all consumer services.
-4. Remove HS256 fallback.
-
-No application code changes. See [../future/rs256-jwks-migration.md](../future/rs256-jwks-migration.md).
+4. Remove the HS256 fallback.
 
 ---
 
 ## 8. Security principles
 
-1. **Never log tokens.** Access, refresh, service, CSRF — all redacted in logs.
-2. **Never pass tokens in URLs.** No `?token=` query params. Ever.
-3. **Never store refresh tokens in plaintext.** Only bcrypt hashes in DB.
-4. **HttpOnly + Secure + SameSite on every auth cookie.** No exceptions.
-5. **Short-lived access tokens.** 15 minutes. The refresh mechanism handles UX.
-6. **One-time refresh tokens.** Rotated on every use. Reuse → revoke chain.
-7. **Service secrets are per-caller.** No shared `NAU_SERVICE_KEY` once Phase 2 completes.
-8. **CSRF guards on every state-changing cookie-authenticated route.** Enforced by `@nau/auth` middleware.
-9. **Rate limit on `/auth/login` and `/auth/refresh`.** 10 attempts per IP per 15 min.
-10. **Audit log every token event** (issue, refresh, revoke, service call) in `AuthAuditLog` (future — see [observability.md](../future/observability.md)).
+Marked ✅ where verified against real code, ⏳ where still just the plan.
+
+1. ✅ **Never log tokens.** Access, refresh, service — redacted in logs. (CSRF tokens don't apply yet, since CSRF itself isn't wired up — see §3.2.)
+2. ✅ **Never pass tokens in URLs.** No `?token=` query params. Ever.
+3. ✅ **Never store refresh tokens in plaintext.** Only bcrypt hashes in DB (`Session.refreshTokenHash`).
+4. ✅ **HttpOnly + Secure + SameSite on every auth cookie.** Verified in `nau-auth`'s `cookies.ts`.
+5. ✅ **Short-lived access tokens.** 1 hour (`AuthService.login` returns `expiresIn: 3600` — not the 15 minutes an earlier version of this doc specified; that shorter value was the plan, never shipped). The refresh mechanism handles UX.
+6. ✅ **One-time refresh tokens.** Rotated on every use (confirmed in `AuthService`'s refresh flow).
+7. ⏳ **Per-service secrets.** Still one shared `AUTH_SECRET` for every service-to-service call — see §4.1.
+8. ⏳ **CSRF guards on state-changing cookie-authenticated routes.** Not wired up anywhere — see §3.2.
+9. ✅ **Rate limiting on auth routes.** `@Throttle` on login (5/15min) and register (9/15min) in `auth.controller.ts`, via `@nestjs/throttler` — not the "10 per IP per 15 min" an earlier version of this doc guessed at, the real limits differ per route.
+10. ⏳ **Audit log of token events.** No `AuthAuditLog` table exists.
 
 ---
 
@@ -359,7 +424,7 @@ For reference — not active practice.
 | `nau_token` cookie (30-day access-only JWT) | `nau_at` (15m access) + `nau_rt` (30d refresh) |
 | Single `NAU_SERVICE_KEY` for all service calls | Per-service `ServiceClient` entries with per-caller secrets |
 | Tokens forwarded via `?token=...` in redirect URLs | Cookies on `.9nau.com` only, no URL tokens |
-| `jwt.decode()` (signature NOT verified) in nauthenticity | `jwtVerify()` via `@nau/auth`, algorithm-agnostic |
+| `jwt.decode()` (signature NOT verified) in nauthenticity | `jwtVerify()` via `nau-auth`, algorithm-agnostic |
 | `document.cookie` write on `accounts.9nau.com` login | Server-side `Set-Cookie` with HttpOnly from accounts server action |
 
 ---
@@ -369,6 +434,6 @@ For reference — not active practice.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — where auth sits in the bigger picture
 - [API-CONTRACT.md](API-CONTRACT.md) — auth requirements per endpoint
 - [ENTITIES.md](ENTITIES.md) — User, Session, ServiceClient schemas
-- [../packages/auth.md](../packages/auth.md) — `@nau/auth` package reference
+- [../packages/auth.md](../packages/auth.md) — `nau-auth` package reference
 - [../decisions/ADR-004-auth-model.md](../decisions/ADR-004-auth-model.md) — why this model
 - [../future/rs256-jwks-migration.md](../future/rs256-jwks-migration.md) — future asymmetric JWT upgrade
